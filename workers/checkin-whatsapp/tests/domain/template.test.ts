@@ -1,7 +1,13 @@
 import '../helpers/setup.js'
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { formatCheckinMessage, formatResumo } from '../../src/domain/template.js'
+import {
+  formatAlteracaoMessage,
+  formatCheckinMessage,
+  formatResumo,
+  formatResumoFuturas,
+} from '../../src/domain/template.js'
+import { mudancasDaReserva, type ReservaGravada } from '../../src/domain/alteracao.js'
 import { normalizeCheckin, type CheckinEvent } from '../../src/domain/checkin.js'
 
 function evento(partial: Partial<CheckinEvent> = {}): CheckinEvent {
@@ -303,5 +309,127 @@ describe('formatResumo', () => {
     const [titulo, ...resto] = formatResumo('hoje', reservas).split('\n')
     assert.equal(titulo, '✅ *Reservas Confirmadas para Hoje*')
     assert.deepEqual(resto, formatResumo('amanha', reservas).split('\n').slice(1))
+  })
+})
+
+describe('formatResumoFuturas', () => {
+  // Decisão do usuário (30/11/2026): as reservas futuras saem todo dia, agrupadas por data, e
+  // hoje/amanhã ficam de fora porque já têm resumo próprio. 2026-12-03 é uma quinta-feira.
+  const reservas: CheckinEvent[] = [
+    evento({
+      imovel: 'Chalé 02',
+      checkIn: '2026-12-03',
+      checkOut: '2026-12-06',
+      hospede: 'Fulano de Tal',
+      hospedes: 2,
+      canal: 'booking',
+    }),
+    evento({
+      imovel: 'Chalé 05',
+      checkIn: '2026-12-03',
+      checkOut: '2026-12-05',
+      hospede: 'Beltrana Souza',
+      hospedes: 1,
+    }),
+    evento({
+      imovel: 'Chalé 01',
+      checkIn: '2026-12-06',
+      checkOut: '2026-12-08',
+      hospede: 'Terceira Pessoa',
+      hospedes: 4,
+    }),
+  ]
+
+  test('um cabeçalho por dia, com o dia da semana, e um bloco por reserva', () => {
+    assert.equal(
+      formatResumoFuturas(reservas, 7),
+      [
+        '📆 *Próximas Reservas — 7 dias*',
+        '',
+        '*Qui 03/12*',
+        '',
+        '🏠 Chalé 02',
+        '📅 03/12/2026 → 06/12/2026',
+        '👤 Fulano de Tal',
+        '👥 2 hóspedes',
+        '🌐 Booking',
+        '',
+        '🏠 Chalé 05',
+        '📅 03/12/2026 → 05/12/2026',
+        '👤 Beltrana Souza',
+        '👥 1 hóspede',
+        '',
+        '*Dom 06/12*',
+        '',
+        '🏠 Chalé 01',
+        '📅 06/12/2026 → 08/12/2026',
+        '👤 Terceira Pessoa',
+        '👥 4 hóspedes',
+      ].join('\n'),
+    )
+  })
+
+  test('a janela configurada aparece no título', () => {
+    assert.match(formatResumoFuturas(reservas, 15), /^📆 \*Próximas Reservas — 15 dias\*/)
+  })
+
+  test('sem reservas sobra só o título (quem chama não envia)', () => {
+    assert.equal(formatResumoFuturas([], 7), '📆 *Próximas Reservas — 7 dias*')
+  })
+})
+
+describe('formatAlteracaoMessage', () => {
+  const gravada: ReservaGravada = {
+    status: 'confirmada',
+    checkIn: '2026-12-03',
+    checkOut: '2026-12-06',
+    imovel: 'Chalé 02',
+    hospedes: 2,
+  }
+
+  function alteracao(partial: Partial<CheckinEvent>): string {
+    const evt = evento({ imovel: 'Chalé 02', hospede: 'Fulano de Tal', hospedes: 2, ...partial })
+    return formatAlteracaoMessage(evt, mudancasDaReserva(gravada, evt))
+  }
+
+  test('estadia estendida: a reserva como ficou e o que mudou', () => {
+    assert.equal(
+      alteracao({ checkIn: '2026-12-03', checkOut: '2026-12-08' }),
+      [
+        '🔄 *Alteração de Reserva*',
+        '',
+        '🏠 Chalé 02',
+        '📅 03/12/2026 → 08/12/2026',
+        '👤 Fulano de Tal',
+        '👥 2 hóspedes',
+        '',
+        '*O que mudou:*',
+        '📅 saída: 06/12/2026 → *08/12/2026*',
+      ].join('\n'),
+    )
+  })
+
+  test('várias mudanças, uma linha cada, com as datas em dd/mm/aaaa', () => {
+    const linhas = alteracao({
+      checkIn: '2026-12-10',
+      checkOut: '2026-12-14',
+      imovel: 'Chalé 07',
+      hospedes: 4,
+    }).split('\n')
+    assert.deepEqual(linhas.slice(-4), [
+      '📅 entrada: 03/12/2026 → *10/12/2026*',
+      '📅 saída: 06/12/2026 → *14/12/2026*',
+      '🏠 imóvel: Chalé 02 → *Chalé 07*',
+      '👥 hóspedes: 2 → *4*',
+    ])
+  })
+
+  test('campo que não tinha valor gravado mostra travessão no "de"', () => {
+    const evt = evento({ checkIn: '2026-12-03', checkOut: '2026-12-06' })
+    const msg = formatAlteracaoMessage(
+      evt,
+      mudancasDaReserva({ status: 'confirmada', checkIn: '2026-12-03' }, evt),
+    )
+    assert.match(msg, /📅 saída: — → \*06\/12\/2026\*/)
   })
 })

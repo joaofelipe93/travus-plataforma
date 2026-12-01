@@ -82,6 +82,13 @@ func TestPapelCheckinSoEnxergaOProprioSchema(t *testing.T) {
 	); err != nil {
 		t.Fatalf("checkin deveria enfileirar o resumo: %v", err)
 	}
+
+	// Reservas futuras (00028): o terceiro tipo de resumo, cuja `data` é o dia em que ele saiu.
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO checkin.resumos (tipo, data, reservas) VALUES ('futuras', '2026-10-26', 3)`,
+	); err != nil {
+		t.Fatalf("checkin deveria gravar o resumo das futuras: %v", err)
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE checkin.eventos SET processado_em = now() WHERE id = $1`, eventoID); err != nil {
 		t.Fatalf("checkin deveria marcar o evento como processado: %v", err)
 	}

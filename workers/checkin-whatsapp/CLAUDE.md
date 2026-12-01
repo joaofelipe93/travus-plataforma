@@ -1,6 +1,6 @@
 # CLAUDE.md: notificador de check-in (WhatsApp)
 
-Serviço da Travus Plataforma: recebe o webhook de reserva/cancelamento do PMS e publica no **grupo do WhatsApp** um **resumo diário** das reservas (issue #17), com mensagem avulsa só para o que chega tarde demais para o resumo. Veio de `~/Documentos/airbnb` (que rodava com PM2 na VM `appairbnb`); aqui roda em container. Leia também o `CLAUDE.md` da raiz.
+Serviço da Travus Plataforma: recebe o webhook de reserva/cancelamento do PMS e publica no **grupo do WhatsApp** os **resumos diários** das reservas (issue #17) — de hoje, de amanhã e dos **próximos 7 dias** —, com mensagem avulsa para o que chega tarde demais para o resumo e para **alteração de reserva**. Veio de `~/Documentos/airbnb` (que rodava com PM2 na VM `appairbnb`); aqui roda em container. Leia também o `CLAUDE.md` da raiz.
 
 O projeto é escrito em português — comentários, logs, mensagens de commit e documentação. Mantenha esse padrão.
 
@@ -35,7 +35,7 @@ Dois tokens (header `x-webhook-token` ou `Authorization: Bearer`), de propósito
 
 | Método | Rota | Token | Descrição |
 |---|---|---|---|
-| `POST` | `/webhooks/nova-reserva` | webhook | Recebe o webhook (qualquer JSON). Responde `scheduled` (guardada para o resumo), `queued` (mensagem avulsa), `checkin` (check-in efetuado), `ignored` (não é reserva: sem id e sem data), `duplicate` ou `stored_no_target`. **Única rota no gateway.** |
+| `POST` | `/webhooks/nova-reserva` | webhook | Recebe o webhook (qualquer JSON). Responde `scheduled` (guardada para o resumo), `queued` (mensagem avulsa), `updated` (alteração de reserva avisada), `checkin` (check-in efetuado), `ignored` (não é reserva: sem id e sem data), `duplicate` ou `stored_no_target`. **Única rota no gateway.** |
 | `GET` | `/health` | — | Estado do serviço, da conexão e da fila. |
 | `GET` | `/whatsapp/status` | admin | Conexão, número pareado, **string do QR**, grupo de destino e fila. |
 | `GET` | `/whatsapp/groups` | admin | Grupos do número pareado e JIDs. |
@@ -51,9 +51,11 @@ O grupo de destino é o escolhido na tela (`checkin.configuracao`) ou, enquanto 
 ```
 webhook → grava em `checkin.eventos` → atualiza `checkin.reservas` → responde 200
                                           ├ (check-in efetuado) → "🛎️ Check-in realizado" em `checkin.mensagens`
+                                          ├ (mudou data/chalé/nº de hóspedes) → "🔄 Alteração de Reserva"
                                           ├ (chegou tarde / falta id ou data) → avulsa em `checkin.mensagens`
                                           └ (sem id E sem data: não é reserva) → só o evento, nada no grupo
-agendador (1 min) → 08h "para Hoje", 17h "para Amanhã" → `checkin.resumos` + `checkin.mensagens`
+agendador (1 min) → 08h "para Hoje" e "Próximas Reservas (7 dias)", 17h "para Amanhã"
+                      → `checkin.resumos` + `checkin.mensagens`
 laço da fila → Baileys → grupo
 ```
 
@@ -63,11 +65,24 @@ Consequência para quem for mexer: não adicione envio síncrono no caminho do w
 
 ### Resumo diário (issue #17)
 
-O grupo recebia uma mensagem por webhook, e isso poluía a conversa. Agora recebe **dois resumos por dia**, cada um com todas as reservas confirmadas de um dia de check-in numa mensagem só (`formatResumo` em `domain/template.ts`, texto fixado por teste): "✅ *Reservas Confirmadas para Amanhã*" às **17h** (véspera) e "✅ *Reservas Confirmadas para Hoje*" às **08h**. Fuso e horas: `RESUMO_FUSO` (`America/Sao_Paulo`), `RESUMO_HORA_HOJE` (8), `RESUMO_HORA_AMANHA` (17).
+O grupo recebia uma mensagem por webhook, e isso poluía a conversa. Agora recebe **três resumos por dia** (`domain/template.ts`, textos fixados por teste):
+
+| Hora | Título | O que lista |
+|---|---|---|
+| **08h** (`RESUMO_HORA_HOJE`) | "✅ *Reservas Confirmadas para Hoje*" | os check-ins de hoje (`formatResumo`) |
+| **08h** (`RESUMO_HORA_FUTURAS`) | "📆 *Próximas Reservas — 7 dias*" | de **depois de amanhã** até `RESUMO_DIAS_FUTURAS` dias à frente, agrupado por dia (`formatResumoFuturas`) |
+| **17h** (`RESUMO_HORA_AMANHA`) | "✅ *Reservas Confirmadas para Amanhã*" | os check-ins de amanhã (`formatResumo`) |
+
+Fuso em `RESUMO_FUSO` (`America/Sao_Paulo`).
+
+O resumo das futuras é de 30/11/2026 (decisão do usuário: "as reservas futuras serem diárias, e não ser somente no dia anterior e no dia da reserva"). **Hoje e amanhã ficam fora da janela dele de propósito** — eles já têm resumo próprio, e repetir mandaria a mesma reserva duas vezes no mesmo dia; é por isso que `RESUMO_DIAS_FUTURAS` tem mínimo 2.
+
+**Cuidado com a coluna `data` de `checkin.resumos`**: em `hoje` e `amanha` ela é o dia de check-in que a mensagem lista; em `futuras` é o **dia em que o resumo saiu** (é o que faz o `UNIQUE (tipo, data)` valer como "um por dia"). Por isso `resumoJaMontado` filtra `tipo IN ('hoje','amanha')` — sem o filtro, o resumo de futuras de hoje faria toda reserva com check-in hoje parecer atrasada e virar avulsa.
 
 - **`checkin.reservas`**: a situação atual de cada reserva (uma linha por id do PMS, `domain/reserva-id.ts`). O webhook atualiza; o cancelamento muda o status e a reserva sai do resumo. Evento mais antigo que o último aplicado não sobrescreve.
 - **`checkin.resumos`**: um registro por `(tipo, data)`, **também sem reserva** (aí sem mensagem). É o que impede o resumo de sair duas vezes e o que o webhook consulta para saber se chegou tarde.
 - **Mensagem avulsa** (`resumos/evento.ts`, `tratarEvento`), só quando o resumo não resolve:
+  - **alteração de uma reserva que o grupo já conhece** (ver a seção própria abaixo): "🔄 Alteração de Reserva", na hora, independente de resumo;
   - reserva cujo dia de check-in **já teve resumo** (feita depois das 17h para amanhã, ou no próprio dia): "Nova Reserva Realizada", como antes;
   - cancelamento de reserva confirmada que **já saiu** num resumo ou avulsa: "Cancelamento de Reserva";
   - payload a que falta **uma** das duas coisas — id sem data de check-in legível (`domain/datas.ts`:
@@ -98,6 +113,17 @@ O grupo recebia uma mensagem por webhook, e isso poluía a conversa. Agora receb
 - **Agendador** (`resumos/agendador.ts`): confere a cada minuto. Serviço fora do ar na hora → o resumo sai quando ele voltar, **no mesmo dia**. Na primeira subida de um dia depois das 08h, o de hoje sai na hora. Sem grupo escolhido, não registra (sai quando houver grupo).
 - **Primeira subida**: `preencherReservas` preenche `checkin.reservas` com os eventos já recebidos (só com a tabela vazia, antes do HTTP aceitar webhook), sem mandar nada.
 
+### Alteração de reserva (30/11/2026)
+
+O PMS manda a alteração **no mesmo webhook, com o mesmo id e o mesmo `status: confirmed`** da reserva original. Até esta versão isso significava que ela casava com a chave de deduplicação da original e era respondida como `duplicate`: **o grupo nunca sabia da troca de data e `checkin.reservas` ficava com a data velha** — o que também estragava o resumo do dia certo. O usuário pediu o aviso em 30/11/2026 ("quando houver uma atualização da reserva, como alteração de data, extensão de estadia, fazer o disparo").
+
+- **Quatro campos disparam** (`domain/alteracao.ts`, `mudancasDaReserva`): entrada, saída, imóvel e nº de hóspedes. Nome do hóspede, telefone e canal **não** — mudam por correção de cadastro no PMS e virariam barulho no grupo (decisão do usuário).
+- **Campo que o evento não trouxe não é mudança.** Isso espelha o `coalesce` do upsert: payload mais enxuto (outra automação do PMS) não apaga o que está gravado, logo também não pode parecer que apagou.
+- **A chave de deduplicação ganha `:alt:<hash>`** quando — e só quando — algo mudou (`sufixoAlteracao`, em `routes/webhook.ts`). Payload que não muda nada continua com a **chave nua**, e é isso que mantém intactas a deduplicação do reenvio idêntico do provedor e as chaves das reservas já gravadas em produção. O hash leva **o antes e o depois** (`impressaoDasMudancas`): sem isso, desfazer uma alteração (A→B→A) casaria com a ida e a volta seria descartada.
+- **O aviso vem antes do ramo "check-in já passou"**, de propósito: estadia estendida acontece com o hóspede na casa, e era justo esse o caso que ficava silencioso. O que silencia é a reserva **já encerrada** (check-out novo, ou o gravado, anterior a hoje).
+- Reserva cancelada que volta confirmada **não** é alteração: é reativação, e esse caminho (`statusAnterior !== 'confirmada'`) não mudou — continua caindo na deduplicação quando as datas são as mesmas.
+- A mensagem (`formatAlteracaoMessage`) mostra a reserva como ficou e, embaixo, "*O que mudou:*" com o antes e o depois linha por linha. Texto fixado por teste.
+
 ### Idempotência
 
 `dedupe_key` vem do primeiro campo de id encontrado no payload (`id`, `reservation_id`, `booking_id`…) ou, na falta deles, do SHA-256 do corpo. Provedores de webhook reenviam, e sem isso o grupo receberia a mensagem duas vezes.
@@ -121,6 +147,8 @@ Ao ajustar campos, **nada fora de `checkin.ts` e `template.ts` deve precisar mud
 O corpo desse provedor inclui `_workflow_execution_id`, que muda a cada execução. Se o campo de id da reserva não estiver em `ID_FIELDS`, a chave cai no SHA-256 do corpo inteiro e um reprocessamento vira mensagem duplicada no grupo. Foi o que aconteceu com `booking_uuid` antes de ele ser adicionado.
 
 E o **cancelamento chega com o mesmo id da reserva**, mudando só o `status`. Por isso a chave leva um sufixo de status quando ele não é `confirmed` (`nova-reserva:<uuid>:cancelled`) — sem isso o cancelamento casaria com a reserva original e seria descartado como duplicata, e o grupo nunca saberia. O `confirmed` e a ausência de status ficam **sem** sufixo de propósito: mudar a chave das reservas invalidaria as já gravadas em produção e duplicaria a próxima mensagem de cada uma.
+
+E a **alteração de reserva** chega com o mesmo id *e* o mesmo status: o que a separa é o sufixo `:alt:<hash>` do que mudou, descrito na seção acima.
 
 Consequência para quem for mexer: ao adicionar um novo tipo de evento que reaproveita o id da reserva, o status (ou algo equivalente) precisa entrar na chave.
 

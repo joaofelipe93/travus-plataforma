@@ -67,7 +67,7 @@ Boletos da Canopus (schema boletos; serviço que busca no Boleto Fácil os bolet
 Reservas (schema checkin):
 - checkin.eventos(id, chave_dedup, origem, payload jsonb (cru, do PMS), recebido_em, processado_em)
 - checkin.reservas(id, reserva_id, status [confirmada|cancelada], check_in date, check_out date, imovel, hospede, hospedes, canal, telefone, ultimo_evento_id, criada_em, atualizada_em): uma linha por reserva, já interpretada (sem o valor; o valor está só no payload, use listar_reservas).
-- checkin.resumos(id, tipo [hoje|amanha], data, reservas, criado_em): resumos diários publicados no grupo.
+- checkin.resumos(id, tipo [hoje|amanha|futuras], data, reservas, criado_em): resumos diários publicados no grupo. Atenção à coluna data: em 'hoje' e 'amanha' ela é o DIA DO CHECK-IN que a mensagem lista; em 'futuras' (as reservas dos próximos dias, uma mensagem por dia) é o dia em que o resumo saiu.
 - checkin.mensagens(id, evento_id, resumo_id, destino_jid, texto, status [pendente|enviada|falhou], tentativas, proxima_tentativa_em, ultimo_erro, enviada_em, criada_em): mensagens para o grupo do WhatsApp.
 - checkin.configuracao(grupo_jid, grupo_nome, atualizado_em): o grupo de destino.`
 

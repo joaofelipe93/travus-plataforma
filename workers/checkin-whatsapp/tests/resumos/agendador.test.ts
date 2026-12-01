@@ -42,14 +42,16 @@ async function resumos(): Promise<{ tipo: string; data: string; reservas: number
 }
 
 describe('resumosDevidos', () => {
-  test('hoje a partir das 08h, amanhã a partir das 17h, até o fim do dia', () => {
-    assert.deepEqual(resumosDevidos(AS_07_59), [])
-    assert.deepEqual(resumosDevidos(AS_08_00), [{ tipo: 'hoje', data: '2026-09-22' }])
-    assert.deepEqual(resumosDevidos(AS_16_59), [{ tipo: 'hoje', data: '2026-09-22' }])
-    assert.deepEqual(resumosDevidos(AS_17_00), [
+  test('hoje e futuras a partir das 08h, amanhã a partir das 17h, até o fim do dia', () => {
+    // Em `futuras` a data é o dia em que o resumo SAI, não um dia de check-in.
+    const DE_MANHA = [
       { tipo: 'hoje', data: '2026-09-22' },
-      { tipo: 'amanha', data: '2026-09-23' },
-    ])
+      { tipo: 'futuras', data: '2026-09-22' },
+    ]
+    assert.deepEqual(resumosDevidos(AS_07_59), [])
+    assert.deepEqual(resumosDevidos(AS_08_00), DE_MANHA)
+    assert.deepEqual(resumosDevidos(AS_16_59), DE_MANHA)
+    assert.deepEqual(resumosDevidos(AS_17_00), [...DE_MANHA, { tipo: 'amanha', data: '2026-09-23' }])
     assert.deepEqual(resumosDevidos(AS_23_59), resumosDevidos(AS_17_00))
   })
 })
@@ -61,7 +63,11 @@ describe('verificarResumos', () => {
   })
 
   test('às 17h junta as reservas confirmadas de amanhã numa mensagem só', async () => {
-    await pool.query(`INSERT INTO checkin.resumos (tipo, data, reservas) VALUES ('hoje', '2026-09-22', 0)`)
+    // Os outros dois resumos do dia já saíram: aqui só interessa o das 17h.
+    await pool.query(
+      `INSERT INTO checkin.resumos (tipo, data, reservas)
+       VALUES ('hoje', '2026-09-22', 0), ('futuras', '2026-09-22', 0)`,
+    )
     await reserva({ checkIn: '2026-09-23', imovel: 'Chalé 03', hospede: 'Fulano de Tal' })
     await reserva({ checkIn: '2026-09-23', imovel: 'Chalé 01', hospede: 'Beltrana Souza' })
     await reserva({ checkIn: '2026-09-23', imovel: 'Chalé 02', hospede: 'Cancelado', status: 'cancelada' })
@@ -113,8 +119,55 @@ describe('verificarResumos', () => {
     assert.deepEqual(await listaMensagens(), [])
     assert.deepEqual(await resumos(), [
       { tipo: 'hoje', data: '2026-09-22', reservas: 0 },
+      { tipo: 'futuras', data: '2026-09-22', reservas: 0 },
       { tipo: 'amanha', data: '2026-09-23', reservas: 0 },
     ])
+  })
+
+  test('às 08h manda também as futuras: de depois de amanhã até 7 dias à frente', async () => {
+    // Decisão do usuário (30/11/2026): as reservas futuras saem todo dia. Hoje e amanhã ficam
+    // fora porque já têm resumo próprio — senão a mesma reserva sairia duas vezes no dia.
+    await reserva({ checkIn: '2026-09-22', imovel: 'Chalé 10', hospede: 'Chega no Dia Zero' })
+    await reserva({ checkIn: '2026-09-23', imovel: 'Chalé 11', hospede: 'Chega na Vespera' })
+    await reserva({ checkIn: '2026-09-24', imovel: 'Chalé 01', hospede: 'Abre a Janela' })
+    await reserva({ checkIn: '2026-09-29', imovel: 'Chalé 02', hospede: 'Fecha a Janela' })
+    await reserva({ checkIn: '2026-09-30', imovel: 'Chalé 03', hospede: 'Passa da Janela' })
+    await reserva({ checkIn: '2026-09-25', imovel: 'Chalé 04', hospede: 'Desistiu', status: 'cancelada' })
+
+    await verificarResumos(AS_08_00)
+
+    const mensagens = await listaMensagens()
+    assert.equal(mensagens.length, 2, 'o de hoje e o das futuras')
+    const futuras = mensagens[1]!
+    assert.match(futuras.texto, /^📆 \*Próximas Reservas — 7 dias\*/)
+    assert.match(futuras.texto, /\*Qui 24\/09\*/)
+    assert.match(futuras.texto, /\*Ter 29\/09\*/)
+    assert.doesNotMatch(futuras.texto, /Dia Zero|Vespera|Passa da Janela|Desistiu/)
+    assert.ok(
+      futuras.texto.indexOf('Abre a Janela') < futuras.texto.indexOf('Fecha a Janela'),
+      'em ordem de dia',
+    )
+    assert.deepEqual((await resumos()).at(-1), { tipo: 'futuras', data: '2026-09-22', reservas: 2 })
+  })
+
+  test('nada na janela registra as futuras e não manda mensagem', async () => {
+    await reserva({ checkIn: '2026-09-23', imovel: 'Chalé 01', hospede: 'Só Amanhã' })
+
+    await verificarResumos(AS_08_00)
+
+    assert.deepEqual(await listaMensagens(), [])
+    assert.deepEqual((await resumos()).at(-1), { tipo: 'futuras', data: '2026-09-22', reservas: 0 })
+  })
+
+  test('as futuras também não saem duas vezes no mesmo dia', async () => {
+    await reserva({ checkIn: '2026-09-25', imovel: 'Chalé 01', hospede: 'Fulano de Tal' })
+    await verificarResumos(AS_08_00)
+    await reserva({ checkIn: '2026-09-26', imovel: 'Chalé 02', hospede: 'Chegou Depois' })
+    await verificarResumos(AS_16_59)
+
+    const mensagens = await listaMensagens()
+    assert.equal(mensagens.length, 1)
+    assert.doesNotMatch(mensagens[0]!.texto, /Chegou Depois/)
   })
 
   test('sem grupo não registra, e sai quando o grupo aparece', async () => {

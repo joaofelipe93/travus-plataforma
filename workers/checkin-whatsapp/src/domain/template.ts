@@ -1,3 +1,4 @@
+import type { CampoAlterado, Mudanca } from './alteracao.js'
 import { isCancelamento, isCheckinRealizado, isUnmapped, type CheckinEvent } from './checkin.js'
 
 /** ISO ou yyyy-mm-dd → dd/mm/aaaa. Qualquer outro formato passa intacto. */
@@ -65,16 +66,82 @@ export function formatCheckinMessage(evt: CheckinEvent): string {
   return [...cabecalho, ...lines].join('\n')
 }
 
-export type TipoResumo = 'hoje' | 'amanha'
+export type TipoResumo = 'hoje' | 'amanha' | 'futuras'
 
 /**
  * Resumo diário (issue #17): todas as reservas confirmadas com check-in no dia, numa mensagem
  * só, um bloco por reserva separado por linha em branco. Sem reservas não há resumo (quem
  * chama não envia nada).
  */
-export function formatResumo(tipo: TipoResumo, reservas: CheckinEvent[]): string {
+export function formatResumo(tipo: 'hoje' | 'amanha', reservas: CheckinEvent[]): string {
   const titulo =
     tipo === 'amanha' ? '✅ *Reservas Confirmadas para Amanhã*' : '✅ *Reservas Confirmadas para Hoje*'
   const blocos = reservas.map((r) => linhasReserva(r).join('\n'))
   return [titulo, ...blocos].join('\n\n')
+}
+
+/** `AAAA-MM-DD` → `Qui 03/12`, o cabeçalho de cada dia no resumo das futuras. */
+function rotuloDoDia(data: string): string {
+  // Meio-dia em UTC e `timeZone: 'UTC'`: a data é só texto, e qualquer conversão para o fuso
+  // do processo poderia mostrar o dia anterior.
+  const semana = new Intl.DateTimeFormat('pt-BR', {
+    weekday: 'short',
+    timeZone: 'UTC',
+  }).format(new Date(`${data}T12:00:00Z`))
+  return `${capitalizar(semana.replace('.', ''))} ${data.slice(8, 10)}/${data.slice(5, 7)}`
+}
+
+/**
+ * Resumo das reservas futuras (decisão do usuário, 30/11/2026): uma mensagem por dia com os
+ * próximos check-ins agrupados por data, para a operação não depender de olhar só a véspera.
+ *
+ * **Hoje e amanhã ficam fora**: eles têm resumo próprio, e repeti-los aqui mandaria a mesma
+ * reserva duas vezes no mesmo dia. Dia sem reserva simplesmente não aparece; sem nenhuma
+ * reserva na janela não há mensagem (quem chama não envia nada).
+ *
+ * `reservas` precisa vir ordenada por data (é o que `reservasConfirmadasEntre` faz).
+ */
+export function formatResumoFuturas(reservas: CheckinEvent[], dias: number): string {
+  const partes = [`📆 *Próximas Reservas — ${dias} dias*`]
+  let diaAtual: string | undefined
+  for (const reserva of reservas) {
+    if (reserva.checkIn !== diaAtual) {
+      diaAtual = reserva.checkIn
+      // Só vem de `checkin.reservas`, onde check_in é NOT NULL; o tipo é que admite ausência.
+      if (diaAtual !== undefined) partes.push(`*${rotuloDoDia(diaAtual)}*`)
+    }
+    partes.push(linhasReserva(reserva).join('\n'))
+  }
+  return partes.join('\n\n')
+}
+
+const ROTULO_DO_CAMPO: Record<CampoAlterado, string> = {
+  entrada: '📅 entrada',
+  saida: '📅 saída',
+  imovel: '🏠 imóvel',
+  hospedes: '👥 hóspedes',
+}
+
+/** Valor de uma mudança como ele vai para o grupo (datas em dd/mm/aaaa). */
+function valorDaMudanca(campo: CampoAlterado, valor: string | undefined): string {
+  if (valor === undefined) return '—'
+  return campo === 'entrada' || campo === 'saida' ? (formatDate(valor) ?? valor) : valor
+}
+
+/**
+ * Alteração de uma reserva que o grupo já conhece: a reserva como ficou, e embaixo o que mudou
+ * (decisão do usuário, 30/11/2026). Mostrar o antes e o depois é o ponto — "📅 saída: 06/12 →
+ * *08/12*" diz numa linha que a estadia foi estendida.
+ */
+export function formatAlteracaoMessage(evt: CheckinEvent, mudancas: Mudanca[]): string {
+  const linhas = ['🔄 *Alteração de Reserva*', '', ...linhasReserva(evt)]
+  if (mudancas.length > 0) {
+    linhas.push('', '*O que mudou:*')
+    for (const m of mudancas) {
+      const de = valorDaMudanca(m.campo, m.de)
+      const para = valorDaMudanca(m.campo, m.para)
+      linhas.push(`${ROTULO_DO_CAMPO[m.campo]}: ${de} → *${para}*`)
+    }
+  }
+  return linhas.join('\n')
 }

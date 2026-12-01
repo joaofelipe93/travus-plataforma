@@ -4,13 +4,15 @@ import { marcarProcessado } from '../db/events.js'
 import { comTravaDoResumo, pool, type Executor } from '../db/index.js'
 import { enqueue } from '../db/outbox.js'
 import { aplicarReserva, resumoJaMontado } from '../db/reservas.js'
+import { mudancasDaReserva } from '../domain/alteracao.js'
 import { isCancelamento, isCheckinRealizado, isUnmapped, type CheckinEvent } from '../domain/checkin.js'
 import { lerData, relogioLocal } from '../domain/datas.js'
-import { formatCheckinMessage } from '../domain/template.js'
+import { formatAlteracaoMessage, formatCheckinMessage } from '../domain/template.js'
 
 /**
  * - `resumo`: a reserva foi guardada e sai no resumo diário (nenhuma mensagem agora);
  * - `avulsa`: mensagem enfileirada já (ver `tratarEvento`);
+ * - `alteracao`: a reserva mudou de data, de chalé ou de nº de hóspedes e o grupo foi avisado;
  * - `ignorado`: não é reserva (sem id e sem data de check-in); fica só no evento;
  * - `sem_destino`: precisava de mensagem avulsa mas não há grupo escolhido. Nada foi gravado
  *   além do evento, e um reenvio do webhook tenta de novo.
@@ -18,6 +20,7 @@ import { formatCheckinMessage } from '../domain/template.js'
 export type ResultadoEvento =
   | { acao: 'resumo'; motivo: string }
   | { acao: 'avulsa'; motivo: string; outboxId: number }
+  | { acao: 'alteracao'; motivo: string; outboxId: number }
   | { acao: 'checkin'; motivo: string; outboxId: number }
   | { acao: 'ignorado'; motivo: string }
   | { acao: 'sem_destino'; motivo: string }
@@ -35,6 +38,9 @@ class SemDestino extends Error {
  *   mensagem: ela sai no resumo "para Amanhã" (véspera) e "para Hoje" (manhã do dia);
  * - chegou tarde (algum resumo daquele dia de check-in já foi montado): confirmação vira a
  *   mensagem avulsa de sempre, senão o grupo só saberia no próximo resumo ou nunca;
+ * - **alteração de uma reserva que o grupo já conhece** (data trocada, estadia estendida, outro
+ *   chalé, mais gente): mensagem própria na hora, independente de resumo (decisão do usuário,
+ *   30/11/2026). Só sai quando algo operacional mudou de verdade, então não é rotina;
  * - cancelamento de uma reserva que o grupo já viu num resumo (ou avulsa): avulsa também, senão o
  *   grupo continuaria esperando o hóspede. Cancelamento de reserva que ainda não saiu em resumo
  *   só a tira do próximo;
@@ -96,7 +102,7 @@ export async function tratarEvento(input: {
 
   try {
     return await comTravaDoResumo(async (db) => {
-      const { statusAnterior, aplicada } = await aplicarReserva(db, {
+      const { statusAnterior, anterior, aplicada } = await aplicarReserva(db, {
         reservaId,
         status: cancelada ? 'cancelada' : 'confirmada',
         checkIn,
@@ -104,6 +110,28 @@ export async function tratarEvento(input: {
         evt,
         eventId,
       })
+
+      // Alteração de reserva: vem com o MESMO id e o MESMO `status: confirmed` da original.
+      // Vai ANTES do "check-in já passou" de propósito — estadia estendida acontece com o
+      // hóspede na casa, e era justo esse o aviso que o grupo não recebia.
+      const mudancas =
+        aplicada && !cancelada && anterior?.status === 'confirmada'
+          ? mudancasDaReserva(anterior, evt)
+          : []
+      if (mudancas.length > 0) {
+        // Correção numa reserva que já terminou não interessa ao grupo; o fim da estadia é o
+        // check-out novo, o gravado ou, sem nenhum dos dois, a entrada.
+        const fim = lerData(evt.checkOut) ?? anterior?.checkOut ?? checkIn
+        if (fim >= hoje) {
+          if (!destino) throw new SemDestino('alteração de reserva')
+          const outboxId = await enqueue(
+            { eventId, targetJid: destino.jid, body: formatAlteracaoMessage(evt, mudancas) },
+            db,
+          )
+          await marcarProcessado(eventId, db)
+          return { acao: 'alteracao', motivo: 'alteração de reserva', outboxId }
+        }
+      }
 
       let motivo: string
       if (!aplicada) {

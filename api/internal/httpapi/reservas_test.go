@@ -31,6 +31,16 @@ const payloadCancelamentoFicticio = `{
   "property_name": "Chalé 03", "cancellation_reason": "Pedido do hóspede"
 }`
 
+// A mesma reserva com a estadia estendida e outro chalé: o notificador passou a entregar esses
+// eventos a partir de 30/11/2026 (antes a deduplicação os descartava).
+const payloadAlteracaoFicticia = `{
+  "guests": "2", "nights": "4", "status": "confirmed", "channel": "airbnb",
+  "check_in": "11/09/2026", "check_out": "15/09/2026",
+  "guest_name": "Hóspede Fictício", "guest_phone": "5511900000000",
+  "total_price": "1.360,50", "booking_uuid": "00000000-0000-4000-8000-000000000001",
+  "property_name": "Chalé 07", "cancellation_reason": ""
+}`
+
 func eventoFicticio(t *testing.T, id int64, payload string, recebido time.Time, mensagem string) eventoReserva {
 	t.Helper()
 	var p any
@@ -126,6 +136,32 @@ func TestMontarReservasJuntaCancelamento(t *testing.T) {
 	}
 	if reservas[1].Chave != "evento:2" || reservas[1].Mensagem != "sem_mensagem" {
 		t.Errorf("reserva sem id: %+v", reservas[1])
+	}
+}
+
+func TestMontarReservasAlteracaoSobrescreve(t *testing.T) {
+	// Alteração de reserva chega como um segundo evento com o MESMO id: um cartão só, com os
+	// dados novos, e a situação do aviso passa a ser a da mensagem da alteração.
+	t0 := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	reservas := montarReservas([]eventoReserva{
+		eventoFicticio(t, 1, payloadReservaFicticia, t0, "enviada"),
+		eventoFicticio(t, 2, payloadAlteracaoFicticia, t0.Add(time.Hour), "pendente"),
+	})
+	if len(reservas) != 1 {
+		t.Fatalf("quer 1 reserva (a alteração é a mesma), veio %d: %+v", len(reservas), reservas)
+	}
+	r := reservas[0]
+	if r.CheckOut == nil || *r.CheckOut != "2026-09-15" {
+		t.Errorf("check-out = %v, quer a data nova 2026-09-15", r.CheckOut)
+	}
+	if r.Imovel == nil || *r.Imovel != "Chalé 07" {
+		t.Errorf("imóvel = %v, quer o novo Chalé 07", r.Imovel)
+	}
+	if r.Situacao != "confirmada" || r.Mensagem != "pendente" {
+		t.Errorf("situação %q, mensagem %q", r.Situacao, r.Mensagem)
+	}
+	if !r.RecebidaEm.Equal(t0) || !r.AtualizadaEm.Equal(t0.Add(time.Hour)) {
+		t.Errorf("recebida %v, atualizada %v", r.RecebidaEm, r.AtualizadaEm)
 	}
 }
 
