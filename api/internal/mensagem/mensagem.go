@@ -1,14 +1,16 @@
 // Package mensagem monta o texto que vai para o WhatsApp do cliente no serviço de boletos
 // (issue #48) e normaliza o telefone do cadastro para o formato que o WhatsApp usa.
 //
-// O texto é **um modelo configurável** (tela Boletos → Configuração, migração 00019): uma
-// mensagem padrão para todos, com campos entre chaves que a plataforma preenche na hora do
+// O texto é **um modelo configurável** (tela Boletos → Configuração, migrações 00019 e 00029):
+// uma mensagem padrão para todos, com campos entre chaves que a plataforma preenche na hora do
 // envio — ninguém edita mensagem cliente a cliente. Os padrões daqui são o que a migração
 // grava e o que o botão "voltar ao texto padrão" devolve, e estão fixados por teste: mudar um
 // deles sem querer quebra a suíte, porque é texto que chega a um cliente.
 //
-// Os dois padrões dizem que a mensagem é automática e que o número não recebe resposta
-// (decisão do usuário em 20/10/2026): não há atendente nesse WhatsApp.
+// O padrão do **envio** diz que a mensagem é automática e que o número não recebe resposta
+// (decisão do usuário em 20/10/2026): não há atendente nesse WhatsApp. O do **lembrete** não
+// diz: em 30/11/2026 o usuário escreveu o texto que queria e, perguntado com a decisão de
+// 20/10/2026 em mão, escolheu mantê-lo literal — quem responder ao lembrete não é atendido.
 package mensagem
 
 import (
@@ -124,16 +126,21 @@ var CamposEnvio = []Campo{
 	{Nome: "parcela", Descricao: "Número da parcela (o site nem sempre informa)", Exemplo: "018"},
 	{Nome: "vencimento", Descricao: "Vencimento do boleto, dd/mm/aaaa", Exemplo: "16/11/2026"},
 	{Nome: "valor", Descricao: "Valor do boleto", Exemplo: "R$ 644,62"},
-	{Nome: "nome", Descricao: "Primeiro nome do cliente — a mensagem é a mesma para todos; use só se quiser tratar pelo nome", Exemplo: "Maria"},
+	{Nome: "nome", Descricao: "Primeiro nome do cliente, como está no cadastro (MARIA DA SILVA vira Maria)", Exemplo: "Maria"},
 }
 
 // CamposCobranca: a cobrança é uma por cliente e não fala de uma parcela específica.
 var CamposCobranca = []Campo{
-	{Nome: "nome", Descricao: "Primeiro nome do cliente — a mensagem é a mesma para todos; use só se quiser tratar pelo nome", Exemplo: "Maria"},
+	{Nome: "nome", Descricao: "Primeiro nome do cliente, como está no cadastro (MARIA DA SILVA vira Maria)", Exemplo: "Maria"},
 }
 
-// Os textos que a plataforma usa enquanto ninguém editar. Impessoais de propósito (é a mesma
-// mensagem para todos) e deixando claro que ninguém lê as respostas.
+// Os textos que a plataforma usa enquanto ninguém editar.
+//
+// O do **envio** (dia 8) é impessoal e avisa que ninguém lê as respostas. O do **lembrete**
+// (dia 14) é o texto que o usuário escreveu em 30/11/2026: trata a pessoa pelo primeiro nome,
+// fala do acompanhamento da assembleia e, de propósito, **não** traz o aviso de mensagem
+// automática — foi perguntado a ele, com a decisão de 20/10/2026 em mão, e ele escolheu o texto
+// literal. Quem responder ao lembrete não recebe resposta de ninguém, e isso é aceito.
 const (
 	PadraoEnvio = "Olá! Chegou o boleto do seu investimento para construção do seu patrimônio.\n\n" +
 		"Grupo {grupo} · Cota {cota} · Parcela {parcela}\n" +
@@ -142,10 +149,12 @@ const (
 		"O boleto está em anexo.\n\n" +
 		"Esta é uma mensagem automática: este número não recebe respostas."
 
-	PadraoCobranca = "Olá! Vimos que seu investimento para construção do seu patrimônio ainda está disponível para pagamento.\n\n" +
-		"Ainda dá tempo de participar da assembleia do mês.\n\n" +
-		"Caso já tenha pago, desconsidere esta mensagem.\n\n" +
-		"Esta é uma mensagem automática: este número não recebe respostas."
+	PadraoCobranca = "Oi {nome}, tudo bom?\n\n" +
+		"Como parte de nosso trabalho e compromisso com você, fazemos o acompanhamento para que " +
+		"todos participem da assembleia. Queremos a sua contemplação! 😊 Para tanto, é necessário " +
+		"estar em dia com seu investimento antes da assembleia que se aproxima.\n\n" +
+		"Caso já tenha pago o boleto, desconsidere essa mensagem. É apenas o nosso cuidado com o " +
+		"seu futuro! ❤️"
 )
 
 // MaxTexto: um WhatsApp aceita bem mais, mas mensagem longa no privado de cliente é o caminho

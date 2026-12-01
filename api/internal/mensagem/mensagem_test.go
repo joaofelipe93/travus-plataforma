@@ -61,41 +61,55 @@ func TestValor(t *testing.T) {
 	}
 }
 
-// O texto da cobrança é o da issue #48, literal. Se este teste falhar, a mensagem que chega ao
-// cliente mudou: confirme com o usuário antes de ajustar o esperado.
-func TestPadroesDizemQueEhAutomatica(t *testing.T) {
-	// O número dos boletos não tem atendente (decisão do usuário em 20/10/2026): as duas
-	// mensagens precisam avisar isso, e nenhuma pode convidar o cliente a responder.
-	for nome, texto := range map[string]string{"envio": PadraoEnvio, "cobrança": PadraoCobranca} {
-		if !strings.Contains(texto, "mensagem automática") {
-			t.Errorf("a mensagem de %s não diz que é automática:\n%s", nome, texto)
-		}
-		if !strings.Contains(texto, "não recebe respostas") {
-			t.Errorf("a mensagem de %s não avisa que ninguém lê a resposta:\n%s", nome, texto)
-		}
-		for _, convite := range []string{"é só chamar", "chame aqui", "responda"} {
-			if strings.Contains(strings.ToLower(texto), convite) {
-				t.Errorf("a mensagem de %s convida a responder (%q):\n%s", nome, convite, texto)
-			}
+// Os dois padrões são texto que chega a um cliente. Se um destes testes falhar, a mensagem
+// mudou: confirme com o usuário antes de ajustar o esperado.
+func TestPadraoDeEnvioDizQueEhAutomatica(t *testing.T) {
+	// O número dos boletos não tem atendente (decisão do usuário em 20/10/2026): a mensagem do
+	// dia 8 avisa isso e não convida o cliente a responder. O lembrete do dia 14 é a exceção
+	// consciente (ver TestLembreteMantemOTextoDoUsuario).
+	if !strings.Contains(PadraoEnvio, "mensagem automática") {
+		t.Errorf("a mensagem de envio não diz que é automática:\n%s", PadraoEnvio)
+	}
+	if !strings.Contains(PadraoEnvio, "não recebe respostas") {
+		t.Errorf("a mensagem de envio não avisa que ninguém lê a resposta:\n%s", PadraoEnvio)
+	}
+	for _, convite := range []string{"é só chamar", "chame aqui", "responda"} {
+		if strings.Contains(strings.ToLower(PadraoEnvio), convite) {
+			t.Errorf("a mensagem de envio convida a responder (%q):\n%s", convite, PadraoEnvio)
 		}
 	}
-	// A mesma mensagem para todos: o padrão não trata pelo nome (o campo existe, mas é opcional).
-	for nome, texto := range map[string]string{"envio": PadraoEnvio, "cobrança": PadraoCobranca} {
-		if strings.Contains(texto, "{nome}") {
-			t.Errorf("o padrão de %s não devia personalizar: %s", nome, texto)
-		}
+	// O envio fala de uma parcela, não de uma pessoa: é a mesma mensagem para todos.
+	if strings.Contains(PadraoEnvio, "{nome}") {
+		t.Errorf("o padrão de envio não devia personalizar: %s", PadraoEnvio)
 	}
 }
 
-func TestCobrancaMantemOTextoDaIssue(t *testing.T) {
-	// As frases que o usuário escreveu na issue #48 continuam de pé; só o fim mudou.
+func TestLembreteMantemOTextoDoUsuario(t *testing.T) {
+	// O texto do dia 14 é o que o usuário escreveu em 30/11/2026, literal. Ele trata a pessoa
+	// pelo primeiro nome e **não** traz o aviso de mensagem automática: foi perguntado a ele,
+	// com a decisão de 20/10/2026 em mão, e essa foi a escolha.
+	if !strings.Contains(PadraoCobranca, "{nome}") {
+		t.Errorf("o lembrete devia tratar a pessoa pelo nome:\n%s", PadraoCobranca)
+	}
+	texto := Cobranca(PadraoCobranca, "FELIPE MACHADO")
+	if !strings.HasPrefix(texto, "Oi Felipe, tudo bom?") {
+		t.Errorf("o lembrete devia começar cumprimentando pelo primeiro nome:\n%s", texto)
+	}
 	for _, pedaco := range []string{
-		"ainda está disponível para pagamento",
-		"Ainda dá tempo de participar da assembleia do mês",
-		"Caso já tenha pago, desconsidere esta mensagem",
+		"fazemos o acompanhamento para que todos participem da assembleia",
+		"Queremos a sua contemplação!",
+		"estar em dia com seu investimento antes da assembleia que se aproxima",
+		"Caso já tenha pago o boleto, desconsidere essa mensagem",
+		"É apenas o nosso cuidado com o seu futuro!",
 	} {
-		if !strings.Contains(Cobranca(PadraoCobranca, "FELIPE MACHADO"), pedaco) {
-			t.Errorf("a cobrança perdeu %q", pedaco)
+		if !strings.Contains(texto, pedaco) {
+			t.Errorf("o lembrete perdeu %q", pedaco)
+		}
+	}
+	// Os emojis fazem parte do texto que ele escreveu.
+	for _, emoji := range []string{"😊", "❤️"} {
+		if !strings.Contains(texto, emoji) {
+			t.Errorf("o lembrete perdeu o emoji %q", emoji)
 		}
 	}
 }
