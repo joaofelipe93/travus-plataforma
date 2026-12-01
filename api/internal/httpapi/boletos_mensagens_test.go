@@ -154,11 +154,12 @@ func TestCobrancaSoAvisaQuemRecebeuBoletoENaoPagou(t *testing.T) {
 	if m.Tipo != "cobranca" || m.Status != "pendente" || m.ParcelaID != nil || m.PdfID != nil {
 		t.Errorf("mensagem de cobrança = %+v (é por cliente e sem anexo)", m)
 	}
-	// As frases da issue #48 continuam, e o padrão avisa que ninguém lê a resposta.
-	if !strings.Contains(m.Texto, "ainda está disponível para pagamento") ||
-		!strings.Contains(m.Texto, "Caso já tenha pago, desconsidere esta mensagem") ||
-		!strings.Contains(m.Texto, "mensagem automática") {
-		t.Errorf("texto da cobrança fora do que a issue pede: %s", m.Texto)
+	// O texto do lembrete é o que o usuário escreveu em 30/11/2026, já com o primeiro nome do
+	// cliente no lugar de {nome} (o cadastro guarda "CLIENTE COM DOCUMENTO").
+	if !strings.HasPrefix(m.Texto, "Oi Cliente, tudo bom?") ||
+		!strings.Contains(m.Texto, "fazemos o acompanhamento para que todos participem da assembleia") ||
+		!strings.Contains(m.Texto, "Caso já tenha pago o boleto, desconsidere essa mensagem") {
+		t.Errorf("texto do lembrete fora do que o usuário pediu: %s", m.Texto)
 	}
 	if d.Cobranca == nil || d.Cobranca.Enviadas != 1 || d.Cobranca.Pagas != 0 {
 		t.Errorf("resumo da cobrança = %+v, quer 1 enviada e 0 paga", d.Cobranca)
