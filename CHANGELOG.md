@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.0](https://github.com/joaofelipe93/travus-plataforma/compare/v0.30.0...v0.31.0) (2026-12-01)
+
+
+### Novidades
+
+* **boletos:** texto do lembrete do dia 14 escrito pelo usuário ([#150](https://github.com/joaofelipe93/travus-plataforma/issues/150)) ([b424489](https://github.com/joaofelipe93/travus-plataforma/commit/b424489c15b2dd827de00f13e420a8357c3eec8e))
+
 ## [0.30.0](https://github.com/joaofelipe93/travus-plataforma/compare/v0.29.1...v0.30.0) (2026-12-01)
 
 
