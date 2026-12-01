@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.0](https://github.com/joaofelipe93/travus-plataforma/compare/v0.29.1...v0.30.0) (2026-12-01)
+
+
+### Novidades
+
+* **reservas:** resumo diário das futuras e aviso de alteração de reserva ([#148](https://github.com/joaofelipe93/travus-plataforma/issues/148)) ([b581f83](https://github.com/joaofelipe93/travus-plataforma/commit/b581f8342f9e0db1a35792bb4e10c4608e5bafed))
+
 ## [0.29.1](https://github.com/joaofelipe93/travus-plataforma/compare/v0.29.0...v0.29.1) (2026-11-16)
 
 
