@@ -1,18 +1,19 @@
 import { env } from '../config/env.js'
 import { grupoDestino } from '../db/configuracao.js'
-import { comTravaDoResumo } from '../db/index.js'
+import { comTravaDoResumo, type Executor } from '../db/index.js'
 import { enqueue } from '../db/outbox.js'
 import {
   aplicarReserva,
   contaReservas,
   registrarResumo,
+  reservasConfirmadasEntre,
   reservasConfirmadasPara,
   resumoExiste,
 } from '../db/reservas.js'
 import { isCancelamento, isUnmapped, normalizeCheckin } from '../domain/checkin.js'
 import { lerData, relogioLocal, somarDias } from '../domain/datas.js'
 import { idReserva } from '../domain/reserva-id.js'
-import { formatResumo, type TipoResumo } from '../domain/template.js'
+import { formatResumo, formatResumoFuturas, type TipoResumo } from '../domain/template.js'
 import { logger } from '../logger.js'
 
 const log = logger.child({ mod: 'resumo' })
@@ -25,16 +26,43 @@ let cicloAtual: Promise<void> | undefined
 const avisadosSemGrupo = new Set<string>()
 
 /**
- * Resumos que já deviam ter saído a esta hora: "para Hoje" a partir de RESUMO_HORA_HOJE e "para
- * Amanhã" a partir de RESUMO_HORA_AMANHA, até o fim do dia. Com o serviço fora do ar na hora, o
- * resumo sai quando ele voltar, no mesmo dia (depois disso a data já passou).
+ * Resumos que já deviam ter saído a esta hora: "para Hoje" a partir de RESUMO_HORA_HOJE,
+ * "Próximas Reservas" a partir de RESUMO_HORA_FUTURAS e "para Amanhã" a partir de
+ * RESUMO_HORA_AMANHA, até o fim do dia. Com o serviço fora do ar na hora, o resumo sai quando
+ * ele voltar, no mesmo dia (depois disso a data já passou).
+ *
+ * A ordem da lista é a ordem em que eles entram na fila do grupo. `data` em `futuras` é o dia
+ * em que o resumo sai (ver `montarResumo`), não um dia de check-in.
  */
 export function resumosDevidos(agora: Date): { tipo: TipoResumo; data: string }[] {
   const { data: hoje, hora } = relogioLocal(agora, env.RESUMO_FUSO)
   const devidos: { tipo: TipoResumo; data: string }[] = []
   if (hora >= env.RESUMO_HORA_HOJE) devidos.push({ tipo: 'hoje', data: hoje })
+  if (hora >= env.RESUMO_HORA_FUTURAS) devidos.push({ tipo: 'futuras', data: hoje })
   if (hora >= env.RESUMO_HORA_AMANHA) devidos.push({ tipo: 'amanha', data: somarDias(hoje, 1) })
   return devidos
+}
+
+/**
+ * O texto de um resumo e quantas reservas ele tem. Em `hoje`/`amanha`, `data` é o dia de
+ * check-in que a mensagem lista; em `futuras`, é o dia em que ela sai, e a janela vai de
+ * **depois de amanhã** (hoje e amanhã têm resumo próprio) até RESUMO_DIAS_FUTURAS dias à frente.
+ */
+async function montarResumo(
+  db: Executor,
+  tipo: TipoResumo,
+  data: string,
+): Promise<{ quantas: number; corpo: string }> {
+  if (tipo === 'futuras') {
+    const reservas = await reservasConfirmadasEntre(
+      db,
+      somarDias(data, 2),
+      somarDias(data, env.RESUMO_DIAS_FUTURAS),
+    )
+    return { quantas: reservas.length, corpo: formatResumoFuturas(reservas, env.RESUMO_DIAS_FUTURAS) }
+  }
+  const reservas = await reservasConfirmadasPara(db, data)
+  return { quantas: reservas.length, corpo: formatResumo(tipo, reservas) }
 }
 
 /**
@@ -57,14 +85,11 @@ export async function verificarResumos(agora: Date = new Date()): Promise<void> 
     }
 
     const resultado = await comTravaDoResumo(async (db) => {
-      const reservas = await reservasConfirmadasPara(db, data)
-      const resumoId = await registrarResumo(db, tipo, data, reservas.length)
-      if (resumoId === null || reservas.length === 0) return { resumoId, reservas: reservas.length }
-      const outboxId = await enqueue(
-        { resumoId, targetJid: destino.jid, body: formatResumo(tipo, reservas) },
-        db,
-      )
-      return { resumoId, reservas: reservas.length, outboxId }
+      const { quantas, corpo } = await montarResumo(db, tipo, data)
+      const resumoId = await registrarResumo(db, tipo, data, quantas)
+      if (resumoId === null || quantas === 0) return { resumoId, reservas: quantas }
+      const outboxId = await enqueue({ resumoId, targetJid: destino.jid, body: corpo }, db)
+      return { resumoId, reservas: quantas, outboxId }
     })
     if (resultado.resumoId === null) continue
     log.info({ tipo, data, ...resultado }, resultado.reservas ? 'resumo diário enfileirado' : 'resumo diário sem reservas — nada a enviar')
@@ -127,7 +152,13 @@ export function startResumoDiario() {
   disparar()
   timer = setInterval(disparar, TICK_MS)
   log.info(
-    { fuso: env.RESUMO_FUSO, horaHoje: env.RESUMO_HORA_HOJE, horaAmanha: env.RESUMO_HORA_AMANHA },
+    {
+      fuso: env.RESUMO_FUSO,
+      horaHoje: env.RESUMO_HORA_HOJE,
+      horaAmanha: env.RESUMO_HORA_AMANHA,
+      horaFuturas: env.RESUMO_HORA_FUTURAS,
+      diasFuturas: env.RESUMO_DIAS_FUTURAS,
+    },
     'resumo diário ligado',
   )
 }

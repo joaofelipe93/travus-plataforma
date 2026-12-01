@@ -16,8 +16,9 @@ import { useSessao } from "@/lib/sessao";
 import type { GrupoDestinoWhatsapp, GrupoWhatsapp, SituacaoWhatsapp } from "@/lib/tipos";
 
 // Configuração do serviço de Reservas: **para qual grupo do WhatsApp** vão os avisos. É a única
-// decisão que a tela toma neste serviço — os horários do resumo diário (08h "para Hoje" e 17h
-// "para Amanhã") e a deduplicação são do notificador, e o webhook é cadastrado no PMS.
+// decisão que a tela toma neste serviço — os horários dos resumos (08h "para Hoje" e "Próximas
+// Reservas", 17h "para Amanhã"), a janela das futuras e a deduplicação são do notificador, e o
+// webhook é cadastrado no PMS.
 //
 // Só admin: escolher o grupo muda para onde a plataforma publica dados de hóspedes.
 
@@ -67,17 +68,26 @@ function Configuracao() {
         <Estados
           itens={[
             { rotulo: "Resumo da manhã", valor: "08h", detalhe: "reservas confirmadas para hoje" },
+            {
+              rotulo: "Próximas reservas",
+              valor: "08h",
+              detalhe: "os próximos 7 dias, de depois de amanhã em diante, agrupados por dia",
+            },
             { rotulo: "Resumo da tarde", valor: "17h", detalhe: "reservas confirmadas para amanhã" },
             {
               rotulo: "Avisos avulsos",
               valor: "na hora",
-              detalhe: "reserva ou cancelamento que chega depois do resumo do dia, e check-in realizado",
+              detalhe:
+                "alteração de reserva (data, chalé ou nº de hóspedes), reserva ou cancelamento que chega depois do resumo do dia, e check-in realizado",
             },
           ]}
         />
         <p className="text-sm text-muted-foreground">
-          Reserva que chega antes do resumo entra nele, em vez de virar uma mensagem solta. Payload sem id da
-          reserva e sem data de check-in não vira mensagem: fica gravado e quem avisa é o vigia.
+          Reserva que chega antes do resumo entra nele, em vez de virar uma mensagem solta — e aparece de novo
+          no resumo das próximas reservas até a véspera. Alteração de data, estadia estendida, troca de chalé ou
+          de nº de hóspedes avisa na hora, com o que mudou; correção de telefone, canal ou nome não avisa.
+          Payload sem id da reserva e sem data de check-in não vira mensagem: fica gravado e quem avisa é o
+          vigia.
         </p>
       </Bloco>
     </div>

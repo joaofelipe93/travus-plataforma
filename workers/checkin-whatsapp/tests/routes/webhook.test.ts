@@ -581,6 +581,156 @@ describe('POST /webhooks/nova-reserva — resumo diário', () => {
   })
 })
 
+describe('POST /webhooks/nova-reserva — alteração de reserva', () => {
+  // Decisão do usuário (30/11/2026). A alteração chega no MESMO webhook, com o MESMO id e o
+  // MESMO `status: confirmed` da original: até aqui ela casava com a chave da reserva e era
+  // descartada como duplicata — o grupo não sabia da troca de data e `checkin.reservas` ficava
+  // com a data velha.
+  const CINCO_DIAS = somarDias(HOJE, 5)
+  const UMA_SEMANA_ATRAS = somarDias(HOJE, -7)
+  const CINCO_DIAS_ATRAS = somarDias(HOJE, -5)
+
+  beforeEach(async () => {
+    await resetDb()
+    env.WHATSAPP_GROUP_JID = TEST_GROUP_JID
+  })
+
+  /** Texto da mensagem que a resposta do webhook aponta. */
+  async function textoDa(res: Awaited<ReturnType<typeof post>>): Promise<string> {
+    return (await getOutboxRow((res.json() as { outboxId: number }).outboxId)).texto
+  }
+
+  test('estadia estendida avisa o grupo e corrige a reserva gravada', async () => {
+    assert.equal((await post(reservaReal())).json().status, 'scheduled')
+
+    const res = await post(reservaReal({ check_out: br(CINCO_DIAS) }))
+
+    assert.equal(res.json().status, 'updated')
+    const texto = await textoDa(res)
+    assert.match(texto, /^🔄 \*Alteração de Reserva\*/)
+    assert.match(texto, /\*O que mudou:\*/)
+    assert.match(texto, /📅 saída: /)
+    assert.deepEqual(
+      (await listaReservas()).map((r) => [r.reserva_id, r.check_in, r.check_out]),
+      [['0a0b0c0d-0000-4000-8000-000000000001', AMANHA, CINCO_DIAS]],
+      'uma reserva só, com a data nova',
+    )
+  })
+
+  test('troca de chalé avisa', async () => {
+    await post(reservaReal())
+    const res = await post(reservaReal({ property_name: 'Chalé 07' }))
+
+    assert.equal(res.json().status, 'updated')
+    assert.match(await textoDa(res), /🏠 imóvel: Chalé 01 → \*Chalé 07\*/)
+  })
+
+  test('a mesma alteração repetida não sai duas vezes', async () => {
+    await post(reservaReal())
+    assert.equal((await post(reservaReal({ check_out: br(CINCO_DIAS) }))).json().status, 'updated')
+
+    const repetida = await post(reservaReal({ check_out: br(CINCO_DIAS) }))
+
+    assert.equal(repetida.json().status, 'duplicate')
+    assert.equal(await contaMensagens(), 1)
+  })
+
+  test('voltar ao valor anterior também avisa', async () => {
+    // A chave leva o antes E o depois: sem isso, a volta (B→A) casaria com a ida (A→B) e seria
+    // descartada como duplicata.
+    await post(reservaReal())
+    assert.equal((await post(reservaReal({ check_out: br(CINCO_DIAS) }))).json().status, 'updated')
+
+    const volta = await post(reservaReal())
+
+    assert.equal(volta.json().status, 'updated')
+    assert.equal(await contaMensagens(), 2)
+    assert.deepEqual((await listaReservas()).map((r) => r.check_out), [DEPOIS_DE_AMANHA])
+  })
+
+  test('payload mais enxuto não é alteração', async () => {
+    // Outra automação do PMS manda menos campos; o upsert não apaga o que já está gravado, e
+    // campo ausente também não pode parecer que mudou.
+    await post(reservaReal())
+
+    const enxuto = await post({
+      booking_uuid: '0a0b0c0d-0000-4000-8000-000000000001',
+      check_in: br(AMANHA),
+    })
+
+    assert.equal(enxuto.json().status, 'duplicate')
+    assert.equal(await contaMensagens(), 0)
+    assert.deepEqual((await listaReservas()).map((r) => r.check_out), [DEPOIS_DE_AMANHA])
+  })
+
+  test('correção de telefone, canal ou nome não enche o grupo', async () => {
+    await post(reservaReal())
+
+    const res = await post(
+      reservaReal({ guest_phone: '+55 11 90000 9999', channel: 'airbnb', guest_name: 'Outro Nome' }),
+    )
+
+    assert.equal(res.json().status, 'duplicate')
+    assert.equal(await contaMensagens(), 0)
+  })
+
+  test('estadia estendida com o hóspede na casa avisa, mesmo com o check-in no passado', async () => {
+    // É o caso mais comum de extensão, e o ramo "check-in já passou" o engolia.
+    assert.equal(
+      (await post(reservaReal({ check_in: br(ONTEM), check_out: br(HOJE) }))).json().status,
+      'scheduled',
+    )
+
+    const res = await post(reservaReal({ check_in: br(ONTEM), check_out: br(AMANHA) }))
+
+    assert.equal(res.json().status, 'updated')
+    assert.match(await textoDa(res), /🔄 \*Alteração de Reserva\*/)
+  })
+
+  test('alteração em reserva que já terminou não vira mensagem', async () => {
+    await post(reservaReal({ check_in: br(UMA_SEMANA_ATRAS), check_out: br(CINCO_DIAS_ATRAS) }))
+
+    const res = await post(
+      reservaReal({ check_in: br(UMA_SEMANA_ATRAS), check_out: br(CINCO_DIAS_ATRAS), property_name: 'Chalé 07' }),
+    )
+
+    assert.equal(res.json().status, 'scheduled')
+    assert.equal(await contaMensagens(), 0)
+    assert.equal((await listaReservas())[0]!.check_in, UMA_SEMANA_ATRAS)
+  })
+
+  test('sem grupo a alteração não se perde: o reenvio com grupo manda', async () => {
+    await post(reservaReal())
+    delete env.WHATSAPP_GROUP_JID
+
+    const semGrupo = await post(reservaReal({ check_out: br(CINCO_DIAS) }))
+    assert.equal(semGrupo.json().status, 'stored_no_target')
+    assert.deepEqual(
+      (await listaReservas()).map((r) => r.check_out),
+      [DEPOIS_DE_AMANHA],
+      'a reserva nova foi desfeita junto com a mensagem que não saiu',
+    )
+
+    env.WHATSAPP_GROUP_JID = TEST_GROUP_JID
+    const comGrupo = await post(reservaReal({ check_out: br(CINCO_DIAS) }))
+    assert.equal(comGrupo.json().status, 'updated')
+    assert.equal(comGrupo.json().eventId, semGrupo.json().eventId, 'o mesmo evento, recuperado')
+    assert.equal(await contaMensagens(), 1)
+  })
+
+  test('cancelamento continua sendo cancelamento, não alteração', async () => {
+    await post(reservaReal())
+    await seedResumo('amanha', AMANHA)
+
+    const res = await post(
+      reservaReal({ status: 'cancelled', cancellation_reason: 'Desistiu', check_out: br(CINCO_DIAS) }),
+    )
+
+    assert.equal(res.json().status, 'queued')
+    assert.match(await textoDa(res), /❌ \*Cancelamento de Reserva\*/)
+  })
+})
+
 function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex')
 }

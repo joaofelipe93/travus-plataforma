@@ -1,3 +1,4 @@
+import type { ReservaGravada } from '../domain/alteracao.js'
 import type { CheckinEvent } from '../domain/checkin.js'
 import type { TipoResumo } from '../domain/template.js'
 import { pool, type Executor } from './index.js'
@@ -7,8 +8,47 @@ export type StatusReserva = 'confirmada' | 'cancelada'
 export type ReservaAplicada = {
   /** Status antes deste evento; null se a reserva é nova. */
   statusAnterior: StatusReserva | null
+  /**
+   * A reserva como estava gravada antes deste evento; null se ela é nova. É com ela que se
+   * descobre o que o evento mudou (`mudancasDaReserva`) — depois do upsert não há mais como.
+   */
+  anterior: ReservaGravada | null
   /** False quando um evento mais novo da mesma reserva já tinha sido aplicado. */
   aplicada: boolean
+}
+
+/** Colunas da reserva que a comparação de alteração usa, como texto (nunca `Date` local). */
+const COLUNAS_GRAVADA = `status, check_in::text AS check_in, check_out::text AS check_out, imovel, hospedes`
+
+type LinhaGravada = {
+  status: StatusReserva
+  check_in: string
+  check_out: string | null
+  imovel: string | null
+  hospedes: number | null
+}
+
+function paraGravada(linha: LinhaGravada): ReservaGravada {
+  return {
+    status: linha.status,
+    checkIn: linha.check_in,
+    checkOut: linha.check_out ?? undefined,
+    imovel: linha.imovel ?? undefined,
+    hospedes: linha.hospedes ?? undefined,
+  }
+}
+
+/**
+ * A reserva gravada, ou null se o id nunca foi visto. O webhook lê antes de inserir o evento:
+ * é o que diz se o payload que chegou é uma ALTERAÇÃO (e por isso precisa de chave de
+ * deduplicação própria) ou o mesmo de sempre.
+ */
+export async function reservaGravada(reservaId: string): Promise<ReservaGravada | null> {
+  const { rows } = await pool.query<LinhaGravada>(
+    `SELECT ${COLUNAS_GRAVADA} FROM checkin.reservas WHERE reserva_id = $1`,
+    [reservaId],
+  )
+  return rows[0] ? paraGravada(rows[0]) : null
 }
 
 /**
@@ -26,8 +66,8 @@ export async function aplicarReserva(
     eventId: number
   },
 ): Promise<ReservaAplicada> {
-  const anterior = await db.query<{ status: StatusReserva }>(
-    `SELECT status FROM checkin.reservas WHERE reserva_id = $1`,
+  const anterior = await db.query<LinhaGravada>(
+    `SELECT ${COLUNAS_GRAVADA} FROM checkin.reservas WHERE reserva_id = $1`,
     [input.reservaId],
   )
   const { rowCount } = await db.query(
@@ -61,35 +101,45 @@ export async function aplicarReserva(
       input.eventId,
     ],
   )
-  return { statusAnterior: anterior.rows[0]?.status ?? null, aplicada: (rowCount ?? 0) > 0 }
+  const linhaAnterior = anterior.rows[0]
+  return {
+    statusAnterior: linhaAnterior?.status ?? null,
+    anterior: linhaAnterior ? paraGravada(linhaAnterior) : null,
+    aplicada: (rowCount ?? 0) > 0,
+  }
 }
 
-/** True se algum resumo (de hoje ou da véspera) já foi montado para este dia de check-in. */
+/**
+ * True se algum resumo (de hoje ou da véspera) já foi montado para este dia de check-in.
+ *
+ * `tipo` filtrado de propósito: em `futuras` a coluna `data` é o dia em que o resumo SAIU, não
+ * um dia de check-in (ver a migração 00028). Sem o filtro, o resumo de futuras de hoje faria
+ * toda reserva com check-in hoje parecer atrasada e virar mensagem avulsa.
+ */
 export async function resumoJaMontado(db: Executor, data: string): Promise<boolean> {
-  const { rowCount } = await db.query(`SELECT 1 FROM checkin.resumos WHERE data = $1 LIMIT 1`, [data])
+  const { rowCount } = await db.query(
+    `SELECT 1 FROM checkin.resumos WHERE data = $1 AND tipo IN ('hoje', 'amanha') LIMIT 1`,
+    [data],
+  )
   return (rowCount ?? 0) > 0
 }
 
-/** Reservas confirmadas com check-in no dia, em ordem de chalé e hóspede, prontas para o texto. */
-export async function reservasConfirmadasPara(db: Executor, data: string): Promise<CheckinEvent[]> {
-  const { rows } = await db.query<{
-    imovel: string | null
-    hospede: string | null
-    hospedes: number | null
-    canal: string | null
-    telefone: string | null
-    check_in: string
-    check_out: string | null
-  }>(
-    // Datas como texto: o pg converteria `date` num Date no fuso do processo.
-    `SELECT imovel, hospede, hospedes, canal, telefone,
-            check_in::text AS check_in, check_out::text AS check_out
-     FROM checkin.reservas
-     WHERE status = 'confirmada' AND check_in = $1
-     ORDER BY imovel NULLS LAST, hospede NULLS LAST, id`,
-    [data],
-  )
-  return rows.map((r) => ({
+type LinhaReserva = {
+  imovel: string | null
+  hospede: string | null
+  hospedes: number | null
+  canal: string | null
+  telefone: string | null
+  check_in: string
+  check_out: string | null
+}
+
+// Datas como texto: o pg converteria `date` num Date no fuso do processo.
+const COLUNAS_RESERVA = `imovel, hospede, hospedes, canal, telefone,
+            check_in::text AS check_in, check_out::text AS check_out`
+
+function paraEvento(r: LinhaReserva): CheckinEvent {
+  return {
     imovel: r.imovel ?? undefined,
     hospede: r.hospede ?? undefined,
     hospedes: r.hospedes ?? undefined,
@@ -98,7 +148,38 @@ export async function reservasConfirmadasPara(db: Executor, data: string): Promi
     checkIn: r.check_in,
     checkOut: r.check_out ?? undefined,
     raw: {},
-  }))
+  }
+}
+
+/** Reservas confirmadas com check-in no dia, em ordem de chalé e hóspede, prontas para o texto. */
+export async function reservasConfirmadasPara(db: Executor, data: string): Promise<CheckinEvent[]> {
+  const { rows } = await db.query<LinhaReserva>(
+    `SELECT ${COLUNAS_RESERVA}
+     FROM checkin.reservas
+     WHERE status = 'confirmada' AND check_in = $1
+     ORDER BY imovel NULLS LAST, hospede NULLS LAST, id`,
+    [data],
+  )
+  return rows.map(paraEvento)
+}
+
+/**
+ * Reservas confirmadas com check-in entre duas datas (inclusive), **em ordem de dia** e, dentro
+ * do dia, de chalé e hóspede: é o resumo das futuras, que agrupa por data na mensagem.
+ */
+export async function reservasConfirmadasEntre(
+  db: Executor,
+  de: string,
+  ate: string,
+): Promise<CheckinEvent[]> {
+  const { rows } = await db.query<LinhaReserva>(
+    `SELECT ${COLUNAS_RESERVA}
+     FROM checkin.reservas
+     WHERE status = 'confirmada' AND check_in >= $1 AND check_in <= $2
+     ORDER BY check_in, imovel NULLS LAST, hospede NULLS LAST, id`,
+    [de, ate],
+  )
+  return rows.map(paraEvento)
 }
 
 /** Registra o resumo; null se ele já existia (outro ciclo montou antes). */

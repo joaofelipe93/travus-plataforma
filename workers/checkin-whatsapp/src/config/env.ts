@@ -48,6 +48,13 @@ const schema = z.object({
   RESUMO_HORA_HOJE: z.coerce.number().int().min(0).max(23).default(8),
   RESUMO_HORA_AMANHA: z.coerce.number().int().min(0).max(23).default(17),
 
+  // Reservas futuras todo dia (decisão do usuário, 30/11/2026), e não só na véspera: um resumo
+  // às RESUMO_HORA_FUTURAS com os check-ins de DEPOIS DE AMANHÃ até RESUMO_DIAS_FUTURAS dias à
+  // frente. Hoje e amanhã ficam fora porque já têm resumo próprio — daí o mínimo de 2 dias,
+  // abaixo do qual a janela seria vazia.
+  RESUMO_HORA_FUTURAS: z.coerce.number().int().min(0).max(23).default(8),
+  RESUMO_DIAS_FUTURAS: z.coerce.number().int().min(2).max(90).default(7),
+
   // Postgres da plataforma, com o papel `checkin` (só enxerga o schema checkin).
   DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'DATABASE_URL deve ser uma URL postgres://'),
 })
