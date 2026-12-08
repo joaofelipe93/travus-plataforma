@@ -81,7 +81,7 @@ describe('verificarResumos', () => {
     assert.equal(msg!.evento_id, null)
     assert.ok(msg!.resumo_id)
     assert.equal(msg!.destino_jid, TEST_GROUP_JID)
-    assert.match(msg!.texto, /^✅ \*Reservas Confirmadas para Amanhã\*\n\n🏠 Chalé 01\n/)
+    assert.match(msg!.texto, /^✅ \*Reservas Confirmadas para Amanhã\* · 2 chegadas\n\n🏠 \*Chalé 01\*\n/)
     assert.ok(msg!.texto.indexOf('Chalé 01') < msg!.texto.indexOf('Chalé 03'), 'em ordem de chalé')
     assert.doesNotMatch(msg!.texto, /Cancelado/)
     assert.doesNotMatch(msg!.texto, /Outro Dia/)

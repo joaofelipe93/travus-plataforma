@@ -69,11 +69,32 @@ O grupo recebia uma mensagem por webhook, e isso poluía a conversa. Agora receb
 
 | Hora | Título | O que lista |
 |---|---|---|
-| **08h** (`RESUMO_HORA_HOJE`) | "✅ *Reservas Confirmadas para Hoje*" | os check-ins de hoje (`formatResumo`) |
-| **08h** (`RESUMO_HORA_FUTURAS`) | "📆 *Próximas Reservas — 7 dias*" | de **depois de amanhã** até `RESUMO_DIAS_FUTURAS` dias à frente, agrupado por dia (`formatResumoFuturas`) |
-| **17h** (`RESUMO_HORA_AMANHA`) | "✅ *Reservas Confirmadas para Amanhã*" | os check-ins de amanhã (`formatResumo`) |
+| **08h** (`RESUMO_HORA_HOJE`) | "✅ *Reservas Confirmadas para Hoje* · 2 chegadas" | os check-ins de hoje (`formatResumo`) |
+| **08h** (`RESUMO_HORA_FUTURAS`) | "📆 *Próximas Reservas — 7 dias* · 5 chegadas" | de **depois de amanhã** até `RESUMO_DIAS_FUTURAS` dias à frente, agrupado por dia (`formatResumoFuturas`) |
+| **17h** (`RESUMO_HORA_AMANHA`) | "✅ *Reservas Confirmadas para Amanhã* · 2 chegadas" | os check-ins de amanhã (`formatResumo`) |
 
 Fuso em `RESUMO_FUSO` (`America/Sao_Paulo`).
+
+**O resumo operacional e o de planejamento têm formatos diferentes** (decisão do usuário,
+07/12/2026: "melhorar a visibilidade das informações destacando cada informação… as reservas que
+são para 7 dias não precisa ser igual as de hoje, porque fica muita coisa no grupo"). Até aqui os
+três usavam o mesmo bloco de **seis linhas por reserva** — uma por campo —, e cinco reservas
+viravam uma parede de texto.
+
+- **Hoje e amanhã** (`linhasReserva`, também usada na avulsa e na alteração): **três linhas**, que
+  agrupam o que se lê junto — `🏠 *imóvel*` / `📅 entrada → saída · 👥 n hóspedes` /
+  `👤 *hóspede* · ☎️ telefone · 🌐 canal`. **Nada foi omitido**: são os resumos operacionais.
+- **Futuras** (`linhaDaFutura`): **uma linha por reserva** — `🏠 *imóvel* · hóspede · 👥 n` —, com
+  as do mesmo dia coladas sob o cabeçalho do dia. Estadia, canal e telefone ficam de fora: ali
+  o que se quer é planejar, e esses campos importam no dia (e estão na tela de Reservas).
+- **Negrito é o único destaque que o WhatsApp dá** (não há cor), e por isso fica reservado ao
+  imóvel e ao nome do hóspede. Na linha das futuras o nome vai sem negrito: destacar tudo não
+  destaca nada, e quem lê procura o imóvel primeiro.
+- **As datas dos resumos vão sem o ano** (`07/12 → 09/12`): é sempre hoje, amanhã ou dentro da
+  janela. A **avulsa** e o "o que mudou" da **alteração** mantêm `dd/mm/aaaa`, porque podem
+  apontar para qualquer mês, inclusive do ano seguinte.
+- O título leva a **contagem** (`· 2 chegadas`, no singular quando é uma). Sem reserva o título sai
+  sem contagem — e aí quem chama não envia nada.
 
 O resumo das futuras é de 30/11/2026 (decisão do usuário: "as reservas futuras serem diárias, e não ser somente no dia anterior e no dia da reserva"). **Hoje e amanhã ficam fora da janela dele de propósito** — eles já têm resumo próprio, e repetir mandaria a mesma reserva duas vezes no mesmo dia; é por isso que `RESUMO_DIAS_FUTURAS` tem mínimo 2.
 
