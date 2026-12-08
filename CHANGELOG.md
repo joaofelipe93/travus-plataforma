@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.0](https://github.com/joaofelipe93/travus-plataforma/compare/v0.31.0...v0.32.0) (2026-12-08)
+
+
+### Novidades
+
+* **checkin-whatsapp:** resumo de hoje em três linhas e o de 7 dias em uma ([#156](https://github.com/joaofelipe93/travus-plataforma/issues/156)) ([6728ef5](https://github.com/joaofelipe93/travus-plataforma/commit/6728ef5b58f1640fc88b613f584b9c2a2485250d))
+
 ## [0.31.0](https://github.com/joaofelipe93/travus-plataforma/compare/v0.30.0...v0.31.0) (2026-12-01)
 
 
