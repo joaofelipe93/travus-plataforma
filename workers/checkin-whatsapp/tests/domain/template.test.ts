@@ -29,16 +29,15 @@ describe('formatCheckinMessage', () => {
       }),
     )
 
+    // Três linhas por reserva (decisão do usuário, 07/12/2026): onde, quando/quantos, quem.
+    // Negrito só no imóvel e no nome — é o que se procura no grupo.
     const linhas = msg.split('\n')
     assert.equal(linhas[0], '✅ *Nova Reserva Realizada*')
     assert.equal(linhas[1], '')
-    assert.equal(linhas[2], '🏠 Apto 302')
-    assert.equal(linhas[3], '📅 27/08/2026 → 30/08/2026')
-    assert.equal(linhas[4], '👤 João Silva')
-    assert.equal(linhas[5], '👥 2 hóspedes')
-    assert.equal(linhas[6], '🌐 Airbnb')
-    assert.equal(linhas[7], '☎️ +55 11 90000 0000')
-    assert.equal(linhas.length, 8, 'nada além disso — o payload cru não vai mais na mensagem')
+    assert.equal(linhas[2], '🏠 *Apto 302*')
+    assert.equal(linhas[3], '📅 27/08/2026 → 30/08/2026 · 👥 2 hóspedes')
+    assert.equal(linhas[4], '👤 *João Silva* · ☎️ +55 11 90000 0000 · 🌐 Airbnb')
+    assert.equal(linhas.length, 5, 'nada além disso — o payload cru não vai mais na mensagem')
   })
 
   test('payload real do provedor: todos os campos pedidos aparecem', () => {
@@ -70,12 +69,9 @@ describe('formatCheckinMessage', () => {
       [
         '✅ *Nova Reserva Realizada*',
         '',
-        '🏠 Chalé 01',
-        '📅 26/10/2026 → 28/10/2026',
-        '👤 Fulano de Tal',
-        '👥 2 hóspedes',
-        '🌐 Booking',
-        '☎️ +55 11 90000 1234',
+        '🏠 *Chalé 01*',
+        '📅 26/10/2026 → 28/10/2026 · 👥 2 hóspedes',
+        '👤 *Fulano de Tal* · ☎️ +55 11 90000 1234 · 🌐 Booking',
       ].join('\n'),
     )
   })
@@ -119,12 +115,9 @@ describe('formatCheckinMessage', () => {
       [
         '❌ *Cancelamento de Reserva*',
         '',
-        '🏠 Chalé 01',
-        '📅 26/10/2026 → 28/10/2026',
-        '👤 Fulano de Tal',
-        '👥 2 hóspedes',
-        '🌐 Booking',
-        '☎️ +55 11 90000 1234',
+        '🏠 *Chalé 01*',
+        '📅 26/10/2026 → 28/10/2026 · 👥 2 hóspedes',
+        '👤 *Fulano de Tal* · ☎️ +55 11 90000 1234 · 🌐 Booking',
       ].join('\n'),
     )
   })
@@ -204,7 +197,7 @@ describe('formatCheckinMessage', () => {
 
   test('omite as linhas dos campos ausentes', () => {
     const msg = formatCheckinMessage(evento({ hospede: 'Ana' }))
-    assert.match(msg, /👤 Ana/)
+    assert.match(msg, /👤 \*Ana\*/)
     for (const emoji of ['🏠', '📅', '👥', '🔖', '🌐']) {
       assert.equal(msg.includes(emoji), false, `não deveria conter ${emoji}`)
     }
@@ -260,7 +253,8 @@ describe('formatCheckinMessage', () => {
 })
 
 describe('formatResumo', () => {
-  // Formato da issue #17: um título e um bloco por reserva, separados por linha em branco.
+  // Formato da issue #17, rearrumado em 07/12/2026: um título **com a contagem** e um bloco de
+  // três linhas por reserva, separados por linha em branco. Datas sem o ano (é hoje ou amanhã).
   const reservas: CheckinEvent[] = [
     evento({
       imovel: 'Chalé 03',
@@ -286,29 +280,44 @@ describe('formatResumo', () => {
     assert.equal(
       formatResumo('amanha', reservas),
       [
-        '✅ *Reservas Confirmadas para Amanhã*',
+        '✅ *Reservas Confirmadas para Amanhã* · 2 chegadas',
         '',
-        '🏠 Chalé 03',
-        '📅 11/09/2026 → 13/09/2026',
-        '👤 Fulano de Tal',
-        '👥 2 hóspedes',
-        '🌐 Airbnb',
-        '☎️ 5511900000001',
+        '🏠 *Chalé 03*',
+        '📅 11/09 → 13/09 · 👥 2 hóspedes',
+        '👤 *Fulano de Tal* · ☎️ 5511900000001 · 🌐 Airbnb',
         '',
-        '🏠 Chalé 02',
-        '📅 11/09/2026 → 14/09/2026',
-        '👤 Beltrana Souza',
-        '👥 1 hóspede',
-        '🌐 Booking',
-        '☎️ 5511900000002',
+        '🏠 *Chalé 02*',
+        '📅 11/09 → 14/09 · 👥 1 hóspede',
+        '👤 *Beltrana Souza* · ☎️ 5511900000002 · 🌐 Booking',
       ].join('\n'),
     )
   })
 
   test('para hoje muda só o título', () => {
     const [titulo, ...resto] = formatResumo('hoje', reservas).split('\n')
-    assert.equal(titulo, '✅ *Reservas Confirmadas para Hoje*')
+    assert.equal(titulo, '✅ *Reservas Confirmadas para Hoje* · 2 chegadas')
     assert.deepEqual(resto, formatResumo('amanha', reservas).split('\n').slice(1))
+  })
+
+  test('uma reserva só: a contagem concorda', () => {
+    assert.match(formatResumo('hoje', [reservas[0]!]), /^✅ .+ · 1 chegada$/m)
+  })
+
+  test('sem reservas o título sai sem contagem (e quem chama não envia)', () => {
+    assert.equal(formatResumo('hoje', []), '✅ *Reservas Confirmadas para Hoje*')
+  })
+
+  test('nada é omitido: telefone e canal continuam no resumo operacional', () => {
+    const msg = formatResumo('hoje', reservas)
+    assert.match(msg, /☎️ 5511900000001/)
+    assert.match(msg, /🌐 Airbnb/)
+  })
+
+  test('três linhas por reserva, e não uma por campo', () => {
+    // O que motivou a mudança: seis linhas por reserva viravam parede de texto no grupo.
+    const linhas = formatResumo('hoje', reservas).split('\n')
+    // título, separador, 3 linhas da primeira, separador, 3 linhas da segunda
+    assert.equal(linhas.length, 1 + 1 + 3 + 1 + 3)
   })
 })
 
@@ -340,33 +349,50 @@ describe('formatResumoFuturas', () => {
     }),
   ]
 
-  test('um cabeçalho por dia, com o dia da semana, e um bloco por reserva', () => {
+  test('um cabeçalho por dia e uma linha por reserva', () => {
+    // Enxugado em 07/12/2026 (decisão do usuário): este resumo é para **planejar**, então cada
+    // reserva vira uma linha — imóvel, hóspede e quantas pessoas. As do mesmo dia vêm coladas,
+    // e a linha em branco separa um dia do outro.
     assert.equal(
       formatResumoFuturas(reservas, 7),
       [
-        '📆 *Próximas Reservas — 7 dias*',
+        '📆 *Próximas Reservas — 7 dias* · 3 chegadas',
         '',
         '*Qui 03/12*',
-        '',
-        '🏠 Chalé 02',
-        '📅 03/12/2026 → 06/12/2026',
-        '👤 Fulano de Tal',
-        '👥 2 hóspedes',
-        '🌐 Booking',
-        '',
-        '🏠 Chalé 05',
-        '📅 03/12/2026 → 05/12/2026',
-        '👤 Beltrana Souza',
-        '👥 1 hóspede',
+        '🏠 *Chalé 02* · Fulano de Tal · 👥 2',
+        '🏠 *Chalé 05* · Beltrana Souza · 👥 1',
         '',
         '*Dom 06/12*',
-        '',
-        '🏠 Chalé 01',
-        '📅 06/12/2026 → 08/12/2026',
-        '👤 Terceira Pessoa',
-        '👥 4 hóspedes',
+        '🏠 *Chalé 01* · Terceira Pessoa · 👥 4',
       ].join('\n'),
     )
+  })
+
+  test('a estadia, o canal e o telefone ficam fora: eles importam no dia', () => {
+    const msg = formatResumoFuturas(reservas, 7)
+    assert.doesNotMatch(msg, /📅/)
+    assert.doesNotMatch(msg, /🌐/)
+    assert.doesNotMatch(msg, /☎️/)
+    assert.doesNotMatch(msg, /Booking/)
+  })
+
+  test('cada reserva ocupa exatamente uma linha, por mais que sejam', () => {
+    // É a invariante que faz o resumo caber no grupo: antes eram seis linhas por reserva.
+    const muitas = [
+      ...reservas,
+      evento({ imovel: 'Chalé 09', checkIn: '2026-12-08', hospede: 'Quarta Pessoa', hospedes: 2 }),
+      evento({ imovel: 'Chalé 10', checkIn: '2026-12-08', hospede: 'Quinta Pessoa', hospedes: 5 }),
+    ]
+    const msg = formatResumoFuturas(muitas, 7)
+    const linhasDeReserva = msg.split('\n').filter((l) => l.startsWith('🏠'))
+    assert.equal(linhasDeReserva.length, muitas.length, msg)
+    // Três dias distintos, cada um com seu cabeçalho.
+    assert.equal(msg.split('\n').filter((l) => /^\*[A-Z]/.test(l)).length, 3, msg)
+  })
+
+  test('reserva sem imóvel nem hóspede não deixa linha vazia', () => {
+    const msg = formatResumoFuturas([evento({ checkIn: '2026-12-03' })], 7)
+    assert.equal(msg, ['📆 *Próximas Reservas — 7 dias* · 1 chegada', '', '*Qui 03/12*', '🏠 _reserva sem detalhes_'].join('\n'))
   })
 
   test('a janela configurada aparece no título', () => {
@@ -398,10 +424,10 @@ describe('formatAlteracaoMessage', () => {
       [
         '🔄 *Alteração de Reserva*',
         '',
-        '🏠 Chalé 02',
-        '📅 03/12/2026 → 08/12/2026',
-        '👤 Fulano de Tal',
-        '👥 2 hóspedes',
+        '🏠 *Chalé 02*',
+        // Aqui as datas levam o ano: uma alteração pode empurrar a reserva para outro mês ou ano.
+        '📅 03/12/2026 → 08/12/2026 · 👥 2 hóspedes',
+        '👤 *Fulano de Tal*',
         '',
         '*O que mudou:*',
         '📅 saída: 06/12/2026 → *08/12/2026*',
