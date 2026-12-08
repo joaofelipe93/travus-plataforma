@@ -130,7 +130,7 @@ describe('POST /webhooks/nova-reserva — enfileiramento', () => {
     assert.equal(row.evento_id, body.eventId)
     assert.equal(row.destino_jid, TEST_GROUP_JID)
     assert.equal(row.status, 'pendente')
-    assert.match(row.texto, /👤 João Silva/)
+    assert.match(row.texto, /👤 \*João Silva\*/)
     assert.match(row.texto, new RegExp(`📅 ${br(AMANHA)} → ${br(DEPOIS_DE_AMANHA)}`))
   })
 
