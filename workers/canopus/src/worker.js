@@ -18,7 +18,7 @@ const fs = require('fs');
 const { NewconClient } = require('./newcon');
 const leituraPadrao = require('./leitura-credenciamento');
 const modalidadePadrao = require('./modalidade');
-const { prazoEncerrado } = require('./avisos-newcon');
+const { prazoEncerrado, senhaInvalida } = require('./avisos-newcon');
 const { Plataforma } = require('./plataforma');
 const { Registro } = require('./registro');
 const { carregarConfig } = require('./config-worker');
@@ -129,7 +129,7 @@ class Worker {
 
     let desfecho = 'finalizar';
     let erroFatal = null;
-    const newcon = this.criarNewcon({ config: this.config, logger: registro });
+    const newcon = this.criarNewcon({ config: await this._configComCredenciais(registro), logger: registro });
     try {
       fs.mkdirSync(this.config.paths.screenshotDir, { recursive: true });
       try {
@@ -137,7 +137,13 @@ class Worker {
         await newcon.login();
         await newcon.goToCredenciamento();
       } catch (e) {
-        erroFatal = `não foi possível entrar no Newcon: ${primeiraLinha(e)}`;
+        // Senha expirada não se parece com senha expirada: o Newcon manda um alert "Usuário ou
+        // senha inválida.", a página fica no login e o que estoura é o waitForURL. Sem esta
+        // leitura, o log da execução dizia só "Timeout 30000ms exceeded." — foi o que aconteceu
+        // em 09/12/2026 (issue #158) e ninguém soube que o problema era a senha.
+        erroFatal = senhaInvalida(registro.dialogos)
+          ? 'o Newcon não aceitou a senha (inválida ou expirada): troque a senha no site da Canopus e guarde a nova em Lances → Conexões'
+          : `não foi possível entrar no Newcon: ${primeiraLinha(e)}`;
         registro.error(erroFatal);
         return;
       }
@@ -185,6 +191,30 @@ class Worker {
         this.saida.log(`! falha ao encerrar a execução ${id}: ${primeiraLinha(e)}`);
       }
     }
+  }
+
+  /**
+   * Config desta execução com as credenciais do Newcon em vigor. Elas vêm da plataforma quando
+   * alguém as cadastrou na tela (Lances → Conexões) e do ambiente quando não (issue #158: a
+   * senha do Newcon expira, e trocá-la não pode depender de ssh na VM). A pergunta é por
+   * execução: senha trocada vale na execução seguinte, sem reiniciar o worker.
+   *
+   * Falha ao perguntar não derruba a execução: segue com o ambiente, que é o que funcionava
+   * antes desta rota existir. O usuário vai para o log; a senha, nunca.
+   */
+  async _configComCredenciais(registro) {
+    let cred = null;
+    try {
+      cred = await this.plataforma.credenciaisNewcon();
+    } catch (e) {
+      registro.warn(`não consegui ler as credenciais do Newcon na plataforma: ${primeiraLinha(e)}`);
+    }
+    if (!cred) {
+      registro.info('credenciais do Newcon: as do servidor (NEWCON_USER)');
+      return this.config;
+    }
+    registro.info(`credenciais do Newcon: as cadastradas na plataforma (usuário ${cred.usuario})`);
+    return { ...this.config, newcon: { ...this.config.newcon, user: cred.usuario, pass: cred.senha } };
   }
 
   _contexto(newcon, registro, cota, voltarAoFiltro) {

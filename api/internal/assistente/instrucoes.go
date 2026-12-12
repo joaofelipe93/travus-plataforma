@@ -54,7 +54,7 @@ Lances:
 Pessoas e sistema:
 - usuarios(id, email, nome, perfil [admin|operador|leitura], ativo, telefone, cargo, criado_em, atualizado_em)
 - credenciais_usuario(usuario_id, credencial, criado_em, atualizado_em): quem cadastrou qual token pessoal (ex.: trello). O valor não é visível.
-- integracoes(nome, atualizado_em): integrações configuradas (ex.: google_drive).
+- integracoes(nome, atualizado_em): integrações configuradas (ex.: google_drive, newcon: usuário e senha do Newcon trocados pela tela).
 - auditoria(id, usuario_id, acao, entidade, entidade_id, detalhes jsonb, criado_em): login, logout, cadastro, execuções criadas e canceladas, lance aprovado, perguntas ao assistente…
 Boletos da Canopus (schema boletos; serviço que busca no Boleto Fácil os boletos em aberto dos clientes e manda por WhatsApp):
 - boletos.rodadas(id, tipo [envio (busca os boletos do mês e guarda o PDF)|cobranca (pergunta de novo depois, para saber o que continua em aberto)], referencia date (mês de referência, sempre no dia 1), status [na_fila|em_andamento|concluida|concluida_com_erros|cancelada|falhou], origem [manual|agendada], criada_por→usuarios, cancelamento_solicitado, cancelada_por, erro, criada_em, iniciada_em, finalizada_em). Uma rodada em andamento por vez.

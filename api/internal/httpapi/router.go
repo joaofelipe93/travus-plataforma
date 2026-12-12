@@ -289,6 +289,9 @@ func (s *Servidor) Rotas() http.Handler {
 	mux.Handle("POST /execucoes/reimpressoes", s.autenticado(exigirPerfil(s.criarReimpressao, editores...)))
 	mux.Handle("POST /lances/{id}/reenviar-drive", s.autenticado(exigirPerfil(s.reenviarAoDrive, editores...)))
 	mux.Handle("GET /integracoes/google-drive", s.autenticado(exigirPerfil(s.situacaoGoogleDrive, admins...)))
+	// Credenciais do Newcon (newcon.go): a senha expira, e trocá-la não pode depender de ssh.
+	mux.Handle("GET /integracoes/newcon", s.autenticado(exigirPerfil(s.situacaoNewcon, admins...)))
+	mux.Handle("PUT /integracoes/newcon", s.autenticado(exigirPerfil(s.salvarCredenciaisNewcon, admins...)))
 
 	// Reservas recebidas pelo notificador (reservas.go): dados de hóspedes, sem o perfil leitura.
 	mux.Handle("GET /reservas", s.autenticado(exigirPerfil(s.listarReservas, editores...)))

@@ -437,6 +437,20 @@ export type SituacaoGoogleDrive = {
   token_atualizado_em: string | null;
 };
 
+// Credenciais do Newcon (GET/PUT /integracoes/newcon, só admin). A senha do Newcon expira, e
+// trocá-la não pode depender de ssh na VM (issue #158). A senha NUNCA vem para o navegador:
+// daqui se sabe de onde ela vem, de quando é e quem a trocou.
+export type SituacaoNewcon = {
+  cofre_configurado: boolean;
+  // "plataforma": o que foi cadastrado na tela; "servidor": NEWCON_USER e NEWCON_PASS do worker.
+  origem: "plataforma" | "servidor";
+  usuario: string | null;
+  atualizado_em: string | null;
+  trocada_por: string | null;
+  // Há senha gravada que a API não consegue decifrar (CHAVE_CRIPTOGRAFIA trocada).
+  problema: string | null;
+};
+
 
 // ===== Serviço de boletos da Canopus (issue #48) =====
 
