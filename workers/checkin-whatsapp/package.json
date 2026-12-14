@@ -20,7 +20,7 @@
   "dependencies": {
     "@hapi/boom": "^10.0.1",
     "baileys": "^6.7.24",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.9",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "pino-pretty": "^13.2.0",
@@ -28,7 +28,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "@types/qrcode-terminal": "^0.12.2",
     "tsx": "^4.23.15",
