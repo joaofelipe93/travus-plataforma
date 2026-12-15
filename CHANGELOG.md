@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/joaofelipe93/travus-plataforma/compare/v0.32.0...v0.33.0) (2026-12-15)
+
+
+### Novidades
+
+* **lances:** senha do Newcon trocada pela plataforma ([#159](https://github.com/joaofelipe93/travus-plataforma/issues/159)) ([a04dcee](https://github.com/joaofelipe93/travus-plataforma/commit/a04dcee442de363c7035e7a13bf1e28fbbb7ef76))
+
 ## [0.32.0](https://github.com/joaofelipe93/travus-plataforma/compare/v0.31.0...v0.32.0) (2026-12-08)
 
 
