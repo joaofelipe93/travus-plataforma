@@ -23,6 +23,22 @@ class Plataforma {
     this.fetch = fetchImpl;
   }
 
+  async _get(caminho) {
+    const resposta = await this.fetch(`${this.url}${caminho}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${this.token}`, 'X-Worker': this.worker },
+      signal: AbortSignal.timeout(30000),
+    });
+    const texto = await resposta.text();
+    let dados = null;
+    try {
+      dados = texto ? JSON.parse(texto) : null;
+    } catch {
+      // resposta sem JSON
+    }
+    return { status: resposta.status, dados };
+  }
+
   async _post(caminho, { corpo, bruto, contentType = 'application/json' } = {}) {
     const resposta = await this.fetch(`${this.url}${caminho}`, {
       method: 'POST',
@@ -141,6 +157,21 @@ class Plataforma {
     const caminho = `/internal/execucoes/${execucaoId}/liberar`;
     const r = await this._post(caminho);
     if (r.status === 204 || r.status === 409) return;
+    throw this._falha(caminho, r);
+  }
+
+  /**
+   * Credenciais do Newcon cadastradas na plataforma (tela Lances → Conexões), ou null quando
+   * não há nada gravado — aí valem NEWCON_USER e NEWCON_PASS do ambiente. A senha do Newcon
+   * expira, e trocá-la não pode depender de ssh na VM (issue #158).
+   */
+  async credenciaisNewcon() {
+    const caminho = '/internal/newcon/credenciais';
+    const r = await this._get(caminho);
+    if (r.status === 204) return null;
+    if (r.status === 200 && r.dados && r.dados.usuario && r.dados.senha) {
+      return { usuario: r.dados.usuario, senha: r.dados.senha };
+    }
     throw this._falha(caminho, r);
   }
 }

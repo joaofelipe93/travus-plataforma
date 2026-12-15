@@ -1,22 +1,27 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { useState } from "react";
+import { toast } from "sonner";
 import { Bloco, Estados, type ItemEstado } from "@/components/painel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { dataHora, useSessao } from "@/lib/sessao";
-import type { RespostaConfiguracaoCanopus, SituacaoGoogleDrive } from "@/lib/tipos";
+import type { RespostaConfiguracaoCanopus, SituacaoGoogleDrive, SituacaoNewcon } from "@/lib/tipos";
 
 // Conexões do serviço de Lances. Ele não manda WhatsApp: as contas de terceiros que ele usa são
 // o **Newcon** (credenciais só no servidor, nunca na tela) e o **Google Drive**, que recebe o
 // comprovante de cada lance registrado. Esta tela é a resposta para "por que o comprovante não
 // chegou na pasta?" — antes dela isso só se via por `make google-status`, no terminal.
 //
-// Nada aqui é editável: o token do Google é importado no servidor (make google-token) e a pasta
-// é escolhida em Configurações, que admin e operador editam.
+// O token do Google é importado no servidor (make google-token) e a pasta é escolhida em
+// Configurações. Editável aqui só a senha do Newcon: ela expira (issue #158), e trocá-la não
+// pode depender de ssh na VM.
 
 export default function PaginaConexoesLances() {
   const sessao = useSessao();
@@ -46,8 +51,12 @@ function Conexoes() {
     queryKey: ["configuracao-canopus"],
     queryFn: () => api<RespostaConfiguracaoCanopus>("/configuracao/canopus"),
   });
+  const newcon = useQuery({
+    queryKey: ["integracao-newcon"],
+    queryFn: () => api<SituacaoNewcon>("/integracoes/newcon"),
+  });
 
-  const erro = drive.error ?? config.error;
+  const erro = drive.error ?? config.error ?? newcon.error;
   if (erro) {
     return (
       <Alert variant="destructive">
@@ -55,7 +64,7 @@ function Conexoes() {
       </Alert>
     );
   }
-  if (!drive.data || !config.data) {
+  if (!drive.data || !config.data || !newcon.data) {
     return <Skeleton className="h-72 w-full max-w-3xl" />;
   }
 
@@ -119,36 +128,158 @@ function Conexoes() {
         )}
       </Bloco>
 
-      <Bloco
-        titulo="Newcon (Canopus)"
-        descricao="O site onde o worker credencia os lances."
-        tom={drive.data.lance_real_habilitado ? "aviso" : "neutro"}
-      >
-        <Estados
-          itens={[
-            {
-              rotulo: "Credenciais",
-              valor: "só no servidor",
-              detalhe: "NEWCON_USER e NEWCON_PASS, no worker",
-            },
-            {
-              rotulo: "Lance real",
-              valor: d.lance_real_habilitado ? "liberado" : "bloqueado",
-              tom: d.lance_real_habilitado ? "aviso" : "neutro",
-              detalhe: "LANCE_REAL_HABILITADO",
-            },
-          ]}
-        />
+      <Newcon newcon={newcon.data} lanceRealHabilitado={d.lance_real_habilitado} />
+    </div>
+  );
+}
+
+// O Newcon é a conta de terceiros do serviço de Lances. A senha dele expira: em 09/12/2026 ela
+// expirou, o dry-run automático do dia 10 falhou com "Usuário ou senha inválida." e os lances do
+// mês não saíram. Agora um admin guarda a senha nova aqui — a troca DENTRO do Newcon continua
+// sendo feita por uma pessoa, no site deles.
+function Newcon({ newcon, lanceRealHabilitado }: { newcon: SituacaoNewcon; lanceRealHabilitado: boolean }) {
+  const [trocando, setTrocando] = useState(false);
+  const naPlataforma = newcon.origem === "plataforma";
+
+  const itens: ItemEstado[] = [
+    {
+      rotulo: "Usuário",
+      valor: naPlataforma ? <span className="font-mono text-xs">{newcon.usuario}</span> : "definido no servidor",
+      detalhe: naPlataforma ? "cadastrado nesta tela" : "NEWCON_USER, no worker",
+    },
+    {
+      rotulo: "Senha",
+      valor: newcon.problema ? "não decifra" : naPlataforma ? "cadastrada nesta tela" : "só no servidor",
+      tom: newcon.problema ? "erro" : "neutro",
+      detalhe: newcon.problema
+        ? undefined
+        : naPlataforma
+          ? `trocada em ${dataHora(newcon.atualizado_em)}${newcon.trocada_por ? ` por ${newcon.trocada_por}` : ""}`
+          : "NEWCON_PASS, no worker",
+    },
+    {
+      rotulo: "Lance real",
+      valor: lanceRealHabilitado ? "liberado" : "bloqueado",
+      tom: lanceRealHabilitado ? "aviso" : "neutro",
+      detalhe: "LANCE_REAL_HABILITADO",
+    },
+  ];
+
+  return (
+    <Bloco
+      titulo="Newcon (Canopus)"
+      descricao="O site onde o worker credencia os lances."
+      tom={newcon.problema ? "erro" : lanceRealHabilitado ? "aviso" : "neutro"}
+      acoes={
+        !trocando && (
+          <Button variant="outline" size="sm" onClick={() => setTrocando(true)}>
+            Trocar a senha
+          </Button>
+        )
+      }
+    >
+      <Estados itens={itens} />
+
+      {newcon.problema && (
+        <Alert variant="destructive">
+          <AlertTitle>A senha guardada não abre</AlertTitle>
+          <AlertDescription>
+            {newcon.problema} Enquanto isso o worker usa a senha do servidor (NEWCON_PASS). Cadastre a senha de
+            novo para resolver.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {trocando ? (
+        <FormularioSenhaNewcon newcon={newcon} aoFechar={() => setTrocando(false)} />
+      ) : (
         <p className="text-sm text-muted-foreground">
           A sessão do Newcon não se conecta por aqui: o worker entra no site a cada execução, com as credenciais
-          do servidor, e só uma execução roda por vez. Uma execução que não sai da fila costuma ser o worker
-          fora do ar — veja o{" "}
+          em vigor, e só uma execução roda por vez. A senha é lida no começo de cada execução, então a troca vale
+          na próxima — sem reiniciar nada. Uma execução que não sai da fila costuma ser o worker fora do ar — veja
+          o{" "}
           <Link href="/status" className="underline underline-offset-4">
             status da plataforma
           </Link>
           .
         </p>
-      </Bloco>
-    </div>
+      )}
+    </Bloco>
+  );
+}
+
+function FormularioSenhaNewcon({ newcon, aoFechar }: { newcon: SituacaoNewcon; aoFechar: () => void }) {
+  const queryClient = useQueryClient();
+  const [usuario, setUsuario] = useState(newcon.usuario ?? "");
+  const [senha, setSenha] = useState("");
+
+  const salvar = useMutation({
+    mutationFn: () => api<SituacaoNewcon>("/integracoes/newcon", { metodo: "PUT", json: { usuario, senha } }),
+    onSuccess: () => {
+      toast.success("Senha do Newcon guardada. Vale na próxima execução.");
+      setSenha("");
+      aoFechar();
+      queryClient.invalidateQueries({ queryKey: ["integracao-newcon"] });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  return (
+    <form
+      className="flex flex-col gap-4 rounded-lg border bg-muted/30 p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        salvar.mutate();
+      }}
+    >
+      <Alert>
+        <AlertTitle>Troque primeiro no Newcon</AlertTitle>
+        <AlertDescription>
+          A plataforma não troca a senha no site da Canopus: alguém troca lá e guarda aqui a senha nova. Ela é
+          usada no login de cada execução, então vale da próxima em diante — a que já está rodando não muda.
+        </AlertDescription>
+      </Alert>
+
+      <div className="grid gap-2">
+        <Label htmlFor="newcon-usuario">Usuário (acesso)</Label>
+        <Input
+          id="newcon-usuario"
+          autoComplete="off"
+          spellCheck={false}
+          required
+          maxLength={100}
+          value={usuario}
+          onChange={(e) => setUsuario(e.target.value)}
+        />
+        <p className="text-xs text-muted-foreground">O número de acesso do Newcon, o mesmo da tela de login.</p>
+      </div>
+
+      <div className="grid gap-2">
+        <Label htmlFor="newcon-senha">Senha nova</Label>
+        <Input
+          id="newcon-senha"
+          // Segredo: sem preenchimento automático, sem histórico do navegador.
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          required
+          maxLength={200}
+          value={senha}
+          onChange={(e) => setSenha(e.target.value)}
+        />
+        <p className="text-xs text-muted-foreground">
+          Guardada cifrada no banco e nunca mostrada de volta — nem para quem a cadastrou.
+        </p>
+      </div>
+
+      <div className="flex gap-2">
+        <Button type="submit" disabled={salvar.isPending || !usuario.trim() || !senha.trim()}>
+          {salvar.isPending ? "Guardando…" : "Guardar"}
+        </Button>
+        <Button type="button" variant="outline" disabled={salvar.isPending} onClick={aoFechar}>
+          Cancelar
+        </Button>
+      </div>
+    </form>
   );
 }

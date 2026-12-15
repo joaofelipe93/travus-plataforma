@@ -73,6 +73,12 @@ ssh travus@<ip> 'umask 077; cat > /opt/travus/compartilhado/canopus.env'
 # NEWCON_REFERER=   (opcional: em branco vai o Portal do Parceiro, que o Newcon exige)
 ```
 
+Essas três variáveis continuam sendo o **valor inicial e a reserva**. Depois que a plataforma
+está no ar, a senha do Newcon se troca na tela **Lances → Conexões** (só admin): ela fica cifrada
+no banco com a `CHAVE_CRIPTOGRAFIA` e o worker a lê no começo de cada execução, então a troca
+vale na execução seguinte, sem editar este arquivo e sem recriar o container. Enquanto ninguém
+cadastrar nada pela tela, vale o que está aqui.
+
 **deploy/.env de produção**: o primeiro `make deploy` cria `/opt/travus/compartilhado/.env` a partir de `deploy/.env.producao.example`, com senha do Postgres, `WORKER_TOKEN` e `CHAVE_CRIPTOGRAFIA` novos, e para. A cada deploy, o `publicar.sh` acrescenta os segredos que faltarem sem trocar os existentes (`CHECKIN_WEBHOOK_SECRET`, `CHECKIN_ADMIN_TOKEN`, `CHECKIN_DB_SENHA`, `ASSISTENTE_DB_SENHA`). Então:
 
 ```bash

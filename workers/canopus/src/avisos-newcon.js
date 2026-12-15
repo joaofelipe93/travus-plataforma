@@ -24,7 +24,12 @@ function extrairProtocolo(dialogos) {
   return numeros ? { protocolo: numeros[numeros.length - 1], texto: aviso.mensagem.replace(/\s+/g, ' ').trim() } : null;
 }
 
+// "Usuário ou senha inválida." (alert na tela de login, visto em 09/12/2026). O Newcon não diz
+// que a senha expirou — diz que é inválida — e deixa a página no login, então o que estoura é o
+// waitForURL do login() e o log ficava só com "Timeout 30000ms exceeded." (issue #158).
+const senhaInvalida = (dialogos) => dialogos.some((d) => /Usu[\u00e1a]rio ou senha inv[\u00e1a]lida/i.test(d.mensagem || ''));
+
 const parcelasEmAtraso = (dialogos) => dialogos.some((d) => /Parcelas em Atraso/i.test(d.mensagem || ''));
 const jaCredenciado = (dialogos) => dialogos.some((d) => /j[aá] credenciado nesta assembleia/i.test(d.mensagem || ''));
 
-module.exports = { prazoEncerrado, extrairProtocolo, parcelasEmAtraso, jaCredenciado };
+module.exports = { prazoEncerrado, extrairProtocolo, parcelasEmAtraso, jaCredenciado, senhaInvalida };

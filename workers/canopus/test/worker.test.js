@@ -29,12 +29,17 @@ class NewconCotaError extends Error {
 }
 
 // comportamento: { '006650-0236-00': 'ok' | 'conhecido' | 'inesperado' }
-function newconFalso(comportamento, chamadas, { falharLogin = false, aoBuscar } = {}) {
+function newconFalso(comportamento, chamadas, { falharLogin = false, alertaNoLogin = null, aoBuscar } = {}) {
   let atual = null;
   return (opcoes) => ({
     page: {},
     async start() { chamadas.push('start'); },
-    async login() { chamadas.push('login'); if (falharLogin) throw new Error('usuário ou senha inválidos'); },
+    async login() {
+      chamadas.push('login');
+      // Como no Newcon real: o alert é aceito e registrado, e o que estoura é o waitForURL.
+      if (alertaNoLogin) opcoes.logger.info('dialog', { type: 'alert', message: alertaNoLogin });
+      if (falharLogin) throw new Error('page.waitForURL: Timeout 30000ms exceeded.\nlinha 2');
+    },
     async goToCredenciamento() { chamadas.push('credenciamento'); },
     async backToFilter() { chamadas.push('voltar'); },
     async searchCota(c) {
@@ -98,13 +103,20 @@ const leituraFalsa = {
   },
 };
 
-function plataformaFalsa({ iniciar } = {}) {
+function plataformaFalsa({ iniciar, credenciais = null, credenciaisErro = null } = {}) {
   const p = {
     chamadas: [],
     conclusoes: {},
     screenshots: [],
     eventos: [],
+    credenciaisPedidas: 0,
     async proximaTarefa() { return null; },
+    // Credenciais do Newcon guardadas na plataforma (issue #158); null = "use o ambiente".
+    async credenciaisNewcon() {
+      p.credenciaisPedidas++;
+      if (credenciaisErro) throw credenciaisErro;
+      return credenciais;
+    },
     async renovar() { return { ok: true, cancelamentoSolicitado: false }; },
     async enviarEventos(_id, lote) { p.eventos.push(...lote); return { ok: true }; },
     async iniciarCota(id) {
@@ -177,7 +189,7 @@ test('falha no login finaliza com erro e não inicia cotas', async () => {
   const plataforma = plataformaFalsa();
   const worker = new Worker({ config, plataforma, criarNewcon: newconFalso({}, [], { falharLogin: true }), leitura: leituraFalsa, modalidade: modalidadeFalsa, saida: silencio });
   await worker.processar(tarefa([cota(1, '006650', '0236')]));
-  assert.deepEqual(plataforma.chamadas, ['finalizar 7: não foi possível entrar no Newcon: usuário ou senha inválidos']);
+  assert.deepEqual(plataforma.chamadas, ['finalizar 7: não foi possível entrar no Newcon: page.waitForURL: Timeout 30000ms exceeded.']);
 });
 
 test('cancelamento: para antes da próxima cota', async () => {
@@ -315,4 +327,81 @@ test('modalidade que a plataforma não dá vira erro conhecido sem abrir a cota 
   // Falha antes de qualquer passo no Newcon: nem busca a cota, nem marca radio.
   assert.ok(!chamadas.some((x) => x.startsWith('buscar')), `chamadas: ${chamadas.join(', ')}`);
   assert.ok(!chamadas.some((x) => x.startsWith('modalidade')), `chamadas: ${chamadas.join(', ')}`);
+});
+
+// ===== Credenciais do Newcon (issue #158) =====
+// A senha do Newcon expira. Cadastrada na tela, ela vale na execução seguinte; sem nada
+// cadastrado, valem as do ambiente, como era antes desta rota existir.
+
+const configComAmbiente = {
+  ...config,
+  newcon: { url: 'https://newcon.exemplo/login', user: 'do-ambiente', pass: 'senha-do-ambiente', referer: '' },
+};
+
+// Guarda a config que o worker entregou ao NewconClient de cada execução.
+function newconEspiao(vistos) {
+  const criar = newconFalso({}, []);
+  return (opcoes) => {
+    vistos.push(opcoes.config.newcon);
+    return criar(opcoes);
+  };
+}
+
+test('usa as credenciais do Newcon cadastradas na plataforma', async () => {
+  const plataforma = plataformaFalsa({ credenciais: { usuario: '99999', senha: 'senha-nova' } });
+  const vistos = [];
+  const worker = new Worker({ config: configComAmbiente, plataforma, criarNewcon: newconEspiao(vistos), leitura: leituraFalsa, modalidade: modalidadeFalsa, saida: silencio });
+
+  await worker.processar(tarefa([]));
+
+  assert.equal(plataforma.credenciaisPedidas, 1, 'pergunta uma vez por execução');
+  assert.deepEqual(vistos, [{ url: 'https://newcon.exemplo/login', user: '99999', pass: 'senha-nova', referer: '' }]);
+  assert.ok(plataforma.eventos.some((e) => e.nivel === 'info' && /cadastradas na plataforma \(usuário 99999\)/.test(e.mensagem)));
+  assert.ok(!plataforma.eventos.some((e) => /senha-nova/.test(e.mensagem)), 'a senha nunca vai para o log');
+});
+
+test('sem credenciais cadastradas, segue com as do ambiente', async () => {
+  const plataforma = plataformaFalsa();
+  const vistos = [];
+  const worker = new Worker({ config: configComAmbiente, plataforma, criarNewcon: newconEspiao(vistos), leitura: leituraFalsa, modalidade: modalidadeFalsa, saida: silencio });
+
+  await worker.processar(tarefa([]));
+
+  assert.deepEqual(vistos, [configComAmbiente.newcon]);
+  assert.ok(plataforma.eventos.some((e) => e.nivel === 'info' && /credenciais do Newcon: as do servidor/.test(e.mensagem)));
+});
+
+test('falha ao perguntar as credenciais não derruba a execução', async () => {
+  const plataforma = plataformaFalsa({ credenciaisErro: new Error('API respondeu 500 em /internal/newcon/credenciais') });
+  const vistos = [];
+  const worker = new Worker({ config: configComAmbiente, plataforma, criarNewcon: newconEspiao(vistos), leitura: leituraFalsa, modalidade: modalidadeFalsa, saida: silencio });
+
+  await worker.processar(tarefa([]));
+
+  assert.deepEqual(vistos, [configComAmbiente.newcon], 'cai no ambiente, que é o que funcionava antes');
+  assert.ok(plataforma.eventos.some((e) => e.nivel === 'aviso' && /não consegui ler as credenciais do Newcon/.test(e.mensagem)));
+  assert.ok(plataforma.chamadas.includes('finalizar 7'), 'a execução termina normalmente');
+});
+
+test('senha recusada no Newcon vira erro que diz onde trocar a senha', async () => {
+  const plataforma = plataformaFalsa();
+  const worker = new Worker({
+    config,
+    plataforma,
+    // Em 09/12/2026 a senha expirou: o Newcon mandou este alert e o login estourou no waitForURL.
+    criarNewcon: newconFalso({}, [], { falharLogin: true, alertaNoLogin: 'Usuário ou senha inválida.' }),
+    leitura: leituraFalsa,
+    modalidade: modalidadeFalsa,
+    saida: silencio,
+  });
+
+  await worker.processar(tarefa([cota(1, '006650', '0236')]));
+
+  assert.deepEqual(plataforma.chamadas, [
+    'finalizar 7: o Newcon não aceitou a senha (inválida ou expirada): troque a senha no site da Canopus e guarde a nova em Lances → Conexões',
+  ]);
+  assert.ok(
+    !plataforma.chamadas.join('|').includes('Timeout'),
+    'o timeout do waitForURL não é mais o que a tela mostra'
+  );
 });

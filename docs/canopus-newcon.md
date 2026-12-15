@@ -53,6 +53,18 @@ said the `frmCorCCCnsLogin.aspx` casing was what got reset — that was this sam
 through, because the only link anyone ever followed to that spelling came from the portal (the
 "NewCon" button there points at `…/www/frmCorCCCnsLogin.aspx`) and so carried the header.
 That is why it took a production failure — two dry-runs refused on 2026-11-16 — to spot it.
+
+**A senha do Newcon expira.** Quando isso acontece, o site aceita o POST do login e devolve um
+alert `Usuário ou senha inválida.`; a página não sai da tela de login, e o `waitForURL` do
+`login()` estoura os 30 s. Era assim que o log da execução ficava em 09/12/2026, quando a senha
+expirou e o dry-run automático do dia 10 (39 cotas) falhou inteiro: só
+`não foi possível entrar no Newcon: page.waitForURL: Timeout 30000ms exceeded.`, com o alert na
+linha de cima e nenhuma pista de que o problema era a senha. Hoje o worker lê esse alert
+(`senhaInvalida` em `avisos-newcon.js`) e a execução falha dizendo
+`o Newcon não aceitou a senha (inválida ou expirada): troque a senha no site da Canopus e guarde
+a nova em Lances → Conexões`. Quem troca a senha é uma pessoa, no site da
+Canopus (a tela de troca deles não está mapeada aqui, e a plataforma não chuta nela): a senha
+nova se guarda na plataforma em **Lances → Conexões**, e vale no login da execução seguinte.
 - **Known per-cota failures** throw `NewconCotaError` (exported from `newcon.js`), whose message is written for the user:
   - `searchCota()` waits for the main-frame navigation after "Localizar" and checks where it landed. It continues on `frmConCpCadCredenciamentoLance.aspx`. It throws when Newcon opens `frmConCpCnsHistoricoOfertaLance.aspx` (history only, no credenciamento available; the message includes the last assembly with a bid). It also throws when the page stays on the `_Filtro` page (e.g. a nonexistent versão). In that case it includes Newcon's red validation text, such as "Consorciado inválido.", read by `_redMessage()`: there is no known element id, so it takes the visible red leaf text.
   - `selectSegundoFixo()` throws when `#ctl00_Conteudo_rgLance_2` is disabled (e.g. group 6620 has no "2º Lance Fixo") and lists the enabled modalities.

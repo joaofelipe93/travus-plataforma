@@ -50,6 +50,9 @@ const limiteScreenshot = 5 << 20
 // Traefik não roteia, e com token de serviço (WORKER_TOKEN).
 func (s *Servidor) RotasInternas() http.Handler {
 	mux := http.NewServeMux()
+	// Credenciais do Newcon (newcon.go): perguntadas a cada execução, antes do login. 204 = use
+	// o ambiente. É o único segredo que a API entrega ao worker, e só pela porta interna.
+	mux.HandleFunc("GET /internal/newcon/credenciais", s.credenciaisNewconWorker)
 	mux.HandleFunc("POST /internal/tarefas/proxima", s.proximaTarefa)
 	mux.HandleFunc("POST /internal/execucoes/{id}/renovar", s.renovarTrava)
 	mux.HandleFunc("POST /internal/execucoes/{id}/eventos", s.registrarEventos)
