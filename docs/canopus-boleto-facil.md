@@ -138,7 +138,7 @@ cota testada devolveu a parcela do mês seguinte, ou seja, a lista mostra o que 
 agora, e uma parcela paga some dando lugar à próxima. Quem olhar só "ainda vem boleto?" vai cobrar
 cliente em dia.
 
-## De onde a chamada sai (quase resolvido)
+## De onde a chamada sai (resolvido em 27/12/2026, ver a seção seguinte)
 
 O `www` (onde vive o Boleto Fácil) está atrás de **Cloudflare**; o Newcon (`cnp3`) **não está** —
 responde direto, sem `Server: cloudflare`. Então o que a Cloudflare recusa afeta só o serviço de
@@ -171,24 +171,64 @@ jeito nenhum**.
 | VM | Chromium de verdade (o do worker de boletos), User-Agent de Chrome | **403**, com a página `Just a moment...` da Cloudflare |
 
 Ou seja: não é cabeçalho, é **o IP de saída da VM**. O caminho "roda na VM mandando User-Agent de
-Chrome", que era o desfecho barato, está descartado — valem só as três opções abaixo, e **nenhuma
-foi escolhida ainda**. Enquanto isso, **uma rodada de boletos criada em produção vai falhar**: o
-serviço nunca rodou lá (nenhuma linha em `boletos.rodadas` até 16/11/2026), então isso não quebrou
-nada — mas também não adianta criar uma rodada esperando que funcione.
+Chrome" está descartado.
 
 ```bash
 # Na VM (só leitura, não gera boleto):
 scp -r tools/teste-ip-vm travus@<ip>:/tmp/ && ssh travus@<ip> 'bash /tmp/teste-ip-vm/teste-boleto.sh --navegador'
 ```
 
-- ~~**Se passar com cara de navegador**: o bloqueio é de cabeçalho.~~ Descartado pela medição de
-  16/11/2026 acima: não passa.
-- **Como não passou de jeito nenhum**: é o IP de saída, e aí as opções são **sair pela rede do
-  escritório** (túnel só para `*.consorciocanopus.com.br`, sem entregar dado de cliente a
-  terceiro), **proxy residencial pago** (CPF e boleto passariam por um intermediário) ou **rodar o
-  worker fora da VM**, do jeito que a plataforma já foi desenhada — o worker é cliente da API
-  interna (puxa tarefa com token), então pode rodar na rede do escritório. **Nenhuma foi
-  escolhida**: é decisão do usuário.
+## Como ficou resolvido: a saída pelo Cloudflare WARP (27/12/2026)
+
+A primeira rodada criada em produção falhou exatamente como estava previsto aqui ("A rodada parou:
+a página do Boleto Fácil respondeu HTTP 403 para o navegador"). Medindo de novo, apareceu o que
+faltava para entender o bloqueio:
+
+```
+ip=142.93.205.150   colo=EWR   loc=US        ← como a Cloudflare do site enxerga a VM
+HTTP/1.1 403 Forbidden
+Cf-Mitigated: challenge                       ← não é bloqueio, é DESAFIO de JavaScript
+corpo: "Just a moment… Enable JavaScript and cookies"
+```
+
+Duas coisas que não se sabiam: a VM **aparece como Estados Unidos** (DigitalOcean, Newark) num
+portal de consorciado brasileiro, e a mitigação é um **`challenge`**, não um `block` — um navegador
+de gente resolveria; um Chromium automatizado, não. **Resolver o desafio está fora de questão**
+(seria burlar detecção de bot, e quebraria no próximo ajuste deles): o que vale é **chegar por uma
+rede que eles não desafiam**.
+
+A que funciona, de graça, é a da **própria Cloudflare**. Medido na VM em 27/12/2026:
+
+| Saída | Página `/boletofacil/` | `find-cota` (CPF fictício) |
+|---|---|---|
+| IP da VM, User-Agent de Chrome | **403** (2 de 2) | — |
+| **Proxy do Cloudflare WARP na VM** | **200** (5 de 5) | **200**, `{"cotas":[]}` |
+
+Faz sentido também pelo lado do dado: **o site já é servido pela Cloudflare**, que já termina o TLS
+dele — passar por ali não acrescenta nenhum terceiro à conversa, ao contrário de um proxy
+residencial pago. O IP do WARP continua sendo `loc=US`: o que destravou não foi geografia.
+
+**Como está montado na VM** (nada disso está no compose: é da máquina, como o `canopus.env`):
+
+1. `cloudflare-warp` instalado do repositório da Cloudflare, com registro de dispositivo anônimo.
+2. **Modo proxy, nunca túnel completo**: `warp-cli mode proxy` + `proxy port 40000`. Assim só quem
+   pedir pelo proxy sai pelo WARP — **a VM continua saindo pelo IP dela**, que é o que o Newcon
+   aceita (`docs/canopus-newcon.md`). Ligar o túnel completo trocaria o IP do worker do Newcon.
+3. O `warp-svc` escuta só em `127.0.0.1`, e o worker roda em container: o serviço
+   **`travus-ponte-warp`** (`/usr/local/bin/travus-ponte-warp.sh`, `socat`) publica o proxy no
+   gateway da rede `travus_interna`. O script **descobre o gateway na hora** em vez de fixar
+   `172.18.0.1`, e garante o `warp-cli connect` antes de abrir a ponte.
+4. `ufw`: liberada só a faixa privada do Docker (`172.16.0.0/12`) para a porta `40001/tcp` — sem
+   isso o container toma timeout, porque o padrão é negar tudo o que entra no host.
+5. O worker recebe `BOLETOS_PROXY=socks5://<gateway>:40001` e passa isso ao `newContext` do
+   Chromium. Sem a variável, ele sai pelo IP da máquina — que é o certo no escritório, onde o site
+   responde 200 até para `curl` pelado.
+
+**O que observar daqui para frente**: o WARP é serviço de consumidor da Cloudflare. Se a Canopus
+passar a desafiar também o tráfego de WARP, as saídas que sobram são **um VPS brasileiro só para a
+saída de rede** ou **pedir à Canopus que libere o IP do servidor** (nunca foi tentado, e é o
+caminho mais direto: a automação é dos clientes do próprio parceiro). O log da rodada agora diz
+por onde o pedido saiu, e o 403 cita o proxy em vigor — é a primeira coisa a olhar.
 
 **O serviço que entra no Newcon está funcionando e não se mexe nele** (decisão do usuário,
 16/10/2026). O problema do 403 é só do Boleto Fácil, que é outro host e outra infraestrutura: o
@@ -206,3 +246,6 @@ serviço não herda nada dele além do cadastro de clientes e cotas.
 4. **Dado de cliente não entra no git**: documento, PDF de boleto e payload de resposta ficam
    fora do repositório (o repositório é público). Nos testes, só documentos fictícios com dígito
    verificador certo.
+5. **O WARP da VM fica em modo proxy, nunca em túnel completo.** Em túnel, TODA a saída da VM
+   mudaria de IP — inclusive a do worker do Newcon, que hoje entra com o IP da VM. Quem precisa do
+   WARP é só o worker de boletos, e ele pede pelo proxy (`BOLETOS_PROXY`).

@@ -192,3 +192,87 @@ test('o cookie da sessão volta nos pedidos seguintes', async () => {
     await s.fechar();
   }
 });
+
+// --- Modo navegador: só a saída de rede, com dublê do Playwright -----------------------------
+// O modo navegador não fala com o site em teste nenhum (nem com Chromium de verdade): aqui se
+// verifica só o que o worker PEDE ao Playwright, que é o que decide por onde o pedido sai.
+
+/** Dublê do Playwright. Guarda o que recebeu e responde o status combinado no goto. */
+function playwrightFalso({ status = 200 } = {}) {
+  const visto = { lancamentos: [], contextos: [] };
+  const pagina = { goto: async () => ({ status: () => status }) };
+  const contexto = {
+    setDefaultTimeout() {},
+    newPage: async () => pagina,
+    close: async () => {},
+  };
+  return {
+    visto,
+    chromium: {
+      launch: async (opcoes) => {
+        visto.lancamentos.push(opcoes);
+        return {
+          newContext: async (opcoes) => {
+            visto.contextos.push(opcoes);
+            return contexto;
+          },
+          close: async () => {},
+        };
+      },
+    },
+  };
+}
+
+function configNavegador(extra = {}) {
+  return {
+    modo: 'navegador',
+    site: 'https://exemplo-ficticio.invalid',
+    base: 'https://exemplo-ficticio.invalid/index.php',
+    userAgent: 'Chrome/teste',
+    timeoutMs: 5000,
+    headless: true,
+    pausaClienteMs: 0,
+    pausaCotaMs: 0,
+    tentativas429: 2,
+    espera429Ms: 10,
+    proxy: '',
+    ...extra,
+  };
+}
+
+test('com BOLETOS_PROXY, o contexto do Chromium sai pelo proxy', async () => {
+  const pw = playwrightFalso();
+  const cliente = criarCliente(configNavegador({ proxy: 'socks5://172.18.0.1:40001' }), { playwright: pw });
+  await cliente.abrir();
+  await cliente.fechar();
+
+  assert.equal(pw.visto.contextos.length, 1);
+  assert.deepEqual(pw.visto.contextos[0].proxy, { server: 'socks5://172.18.0.1:40001' });
+  // O User-Agent de Chrome continua sendo obrigatório: sem ele é 403 mesmo pelo proxy.
+  assert.match(pw.visto.contextos[0].userAgent, /Chrome/);
+});
+
+test('sem proxy, o contexto não ganha proxy nenhum (sai pelo IP da máquina)', async () => {
+  const pw = playwrightFalso();
+  const cliente = criarCliente(configNavegador(), { playwright: pw });
+  await cliente.abrir();
+  await cliente.fechar();
+
+  assert.equal('proxy' in pw.visto.contextos[0], false);
+});
+
+test('403 na abertura diz por onde o pedido saiu', async () => {
+  const comProxy = criarCliente(configNavegador({ proxy: 'socks5://172.18.0.1:40001' }), {
+    playwright: playwrightFalso({ status: 403 }),
+  });
+  await assert.rejects(
+    () => comProxy.abrir(),
+    (e) => e instanceof ErroBoletoFacil && /pelo proxy socks5:\/\/172\.18\.0\.1:40001/.test(e.message),
+  );
+
+  const semProxy = criarCliente(configNavegador(), { playwright: playwrightFalso({ status: 403 }) });
+  await assert.rejects(
+    () => semProxy.abrir(),
+    (e) => e instanceof ErroBoletoFacil && /pelo IP desta máquina/.test(e.message),
+  );
+});

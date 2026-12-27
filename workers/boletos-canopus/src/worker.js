@@ -135,7 +135,8 @@ async function processarRodada({ config, plataforma, rodada, parar, criarBoleto 
 
   let erroFatal = null;
   try {
-    await registro.info(`Modo ${boleto.modo}: abrindo o Boleto Fácil.`);
+    const saida = config.site.proxy ? `pelo proxy ${config.site.proxy}` : 'pelo IP desta máquina';
+    await registro.info(`Modo ${boleto.modo}, saindo ${saida}: abrindo o Boleto Fácil.`);
     await boleto.abrir();
 
     for (let n = 1; ; n++) {
@@ -203,6 +204,7 @@ async function main() {
       mensagem: 'worker de boletos no ar',
       worker: config.worker.nome,
       modo: config.site.modo,
+      saida: config.site.proxy || 'ip-da-maquina',
       versao: process.env.VERSAO || 'dev',
       commit: process.env.COMMIT || 'desconhecido',
     }) + '\n',

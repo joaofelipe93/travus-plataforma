@@ -13,6 +13,7 @@
  *     vez e os três pedidos saem por `fetch` DENTRO dela: pilha de rede e cookies do navegador,
  *     mas resposta em JSON e PDF em bytes, sem depender de seletor de tela nem de download.
  *     Essa combinação foi testada de ponta a ponta, inclusive o PDF (56 KB, `%PDF-`…`%%EOF`).
+ *     Em produção ele sai por um proxy (`BOLETOS_PROXY`): o IP da VM leva desafio da Cloudflare.
  *   'http' — fetch do Node com cabeçalho de navegador. Mais leve; é o que fica se a VM aceitar.
  *     Da máquina do escritório funciona até com User-Agent de curl; de uma VM, o curl levou 403.
  *
@@ -31,6 +32,9 @@ class ErroLimiteDeTaxa extends ErroBoletoFacil {
 }
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Por onde o pedido sai, em palavras: é a primeira coisa que se quer saber num 403. */
+const porOnde = (config) => (config.proxy ? `pelo proxy ${config.proxy}` : 'pelo IP desta máquina');
 
 /** Cabeçalhos que fazem o pedido parecer o que o próprio site faz. */
 function cabecalhos(config, { json }) {
@@ -94,6 +98,9 @@ function driverNavegador(config, { playwright } = {}) {
       userAgent: config.userAgent,
       locale: 'pt-BR',
       viewport: { width: 1280, height: 900 },
+      // Sem proxy, sai pelo IP da máquina. Em produção sai pelo WARP: a Cloudflare do site
+      // desafia o IP da VM e aceita o mesmo pedido vindo da rede dela (ver config.js).
+      ...(config.proxy ? { proxy: { server: config.proxy } } : {}),
     });
     contexto.setDefaultTimeout(config.timeoutMs);
     pagina = await contexto.newPage();
@@ -101,7 +108,8 @@ function driverNavegador(config, { playwright } = {}) {
     const status = r ? r.status() : 0;
     if (status !== 200) {
       throw new ErroBoletoFacil(
-        `a página do Boleto Fácil respondeu HTTP ${status} para o navegador: pode ser bloqueio por IP de saída (ver docs/canopus-boleto-facil.md)`,
+        `a página do Boleto Fácil respondeu HTTP ${status} para o navegador ${porOnde(config)}: ` +
+          'a Cloudflare do site desafia o IP de saída (ver docs/canopus-boleto-facil.md)',
         { conhecido: false },
       );
     }
@@ -169,7 +177,8 @@ function criarCliente(config, { playwright, registro } = {}) {
   const exigir200 = (r, oque) => {
     if (r.status === 403) {
       throw new ErroBoletoFacil(
-        `o Boleto Fácil recusou o acesso (403) ${oque}: a Cloudflare barrou este cliente ou este IP (ver docs/canopus-boleto-facil.md)`,
+        `o Boleto Fácil recusou o acesso (403) ${oque}, saindo ${porOnde(config)}: ` +
+          'a Cloudflare barrou este cliente ou este IP (ver docs/canopus-boleto-facil.md)',
         { conhecido: false },
       );
     }
