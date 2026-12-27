@@ -13,6 +13,11 @@ const BASE_PADRAO = '/extensions/boleto-facil-rolledback/public/index.php';
 const UA_PADRAO =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
 
+// Saída de rede do Boleto Fácil. Em produção a Cloudflare do site DESAFIA o IP da VM (403 com
+// "Just a moment", medido em 16/11/2026 e de novo em 27/12/2026) e aceita o mesmo pedido quando
+// ele sai pelo proxy do Cloudflare WARP, que roda na própria VM. Ver docs/canopus-boleto-facil.md.
+const ESQUEMAS_PROXY = ['socks5://', 'socks5h://', 'http://', 'https://'];
+
 function texto(nome, padrao) {
   const v = (process.env[nome] || '').trim();
   return v === '' ? padrao : v;
@@ -46,6 +51,20 @@ function carregar() {
   if (modo !== 'navegador' && modo !== 'http') {
     throw new Error(`BOLETOS_MODO precisa ser "navegador" ou "http" (recebido ${modo})`);
   }
+  // socks5h é o apelido de "resolva o DNS no proxy"; o Chromium já faz isso com socks5, e é a
+  // única grafia que ele entende. Aceitamos as duas para não brigar com quem copia de um curl.
+  let proxy = texto('BOLETOS_PROXY', '');
+  if (proxy !== '') {
+    if (!ESQUEMAS_PROXY.some((e) => proxy.startsWith(e))) {
+      throw new Error(`BOLETOS_PROXY precisa começar com ${ESQUEMAS_PROXY.join(', ')} (recebido ${proxy})`);
+    }
+    proxy = proxy.replace(/^socks5h:\/\//, 'socks5://');
+    if (modo === 'http') {
+      // O fetch do Node ignora proxy: melhor recusar na subida do que sair pelo IP errado sem avisar.
+      throw new Error('BOLETOS_PROXY só vale no modo navegador: no modo http o pedido sairia pelo IP da máquina');
+    }
+  }
+
   const token = obrigatorio('WORKER_TOKEN');
   if (token.length < 32) throw new Error('WORKER_TOKEN precisa ter ao menos 32 caracteres');
 
@@ -66,6 +85,8 @@ function carregar() {
       site,
       base: texto('BOLETO_BASE', site + BASE_PADRAO).replace(/\/+$/, ''),
       userAgent: texto('BOLETO_UA', UA_PADRAO),
+      // Vazio = sai pelo IP da própria máquina (é o que funciona do escritório).
+      proxy,
       timeoutMs: inteiro('BOLETOS_TIMEOUT_MS', 45000, { min: 5000 }),
       headless: !booleano('HEADFUL', false),
       // O site tem limite de taxa (429). Estas três variáveis são o que impede a rodada de
@@ -78,4 +99,4 @@ function carregar() {
   };
 }
 
-module.exports = { carregar, SITE_PADRAO, BASE_PADRAO, UA_PADRAO };
+module.exports = { carregar, SITE_PADRAO, BASE_PADRAO, UA_PADRAO, ESQUEMAS_PROXY };

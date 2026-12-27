@@ -58,6 +58,14 @@ laço → API: próxima rodada (uma em andamento por vez)
 
 A troca é a variável `BOLETOS_MODO`. Nada mais muda: a interface do cliente é a mesma.
 
+**Por onde o pedido sai** é a outra metade disso, e hoje é o que faz o serviço funcionar em
+produção: `BOLETOS_PROXY` (só no modo navegador — o `fetch` do Node ignoraria, e por isso a
+configuração **recusa subir** com proxy no modo `http`). Vazio, o pedido sai pelo IP da máquina, o
+que basta na rede do escritório; na VM, a Cloudflare do site **desafia aquele IP** (403 "Just a
+moment") e o que passa é `socks5://<gateway>:40001`, a ponte até o proxy do **Cloudflare WARP**
+instalado lá. O log da rodada e a mensagem do 403 dizem por onde o pedido saiu. Montagem da VM em
+`docs/producao.md` (seção 10b); medições e alternativas em `docs/canopus-boleto-facil.md`.
+
 ## Comandos
 
 ```bash
@@ -69,7 +77,7 @@ make boletos # (na raiz) sobe o container; make logs s=worker-boletos
 ## Variáveis
 
 `API_INTERNA_URL`, `WORKER_TOKEN` (≥32 caracteres) e `WORKER_NOME` falam com a plataforma.
-`BOLETOS_MODO`, `BOLETO_SITE`, `BOLETO_BASE`, `BOLETO_UA`, `BOLETOS_TIMEOUT_MS`,
+`BOLETOS_MODO`, `BOLETOS_PROXY`, `BOLETO_SITE`, `BOLETO_BASE`, `BOLETO_UA`, `BOLETOS_TIMEOUT_MS`,
 `BOLETOS_PAUSA_CLIENTE_MS`, `BOLETOS_PAUSA_COTA_MS`, `BOLETOS_TENTATIVAS_429`,
 `BOLETOS_ESPERA_429_MS`, `BOLETOS_INTERVALO_FILA_MS`, `BOLETOS_RENOVAR_TRAVA_MS` e `HEADFUL`
 ajustam o site e o ritmo. Todas têm padrão em `src/config.js`, que **recusa subir** com

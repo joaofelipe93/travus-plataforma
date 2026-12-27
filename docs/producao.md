@@ -235,6 +235,60 @@ Traefik e os outros dois serviços de WhatsApp. Por isso o compose de produção
   As sessões do WhatsApp ficam no volume `travus_atendimento-dados` e **não** têm backup: perdida
   a VM, pareie de novo.
 
+## 10b. Boletos: a saída de rede pelo Cloudflare WARP
+
+O **Boleto Fácil** da Canopus fica atrás da Cloudflare, que **desafia o IP de saída desta VM**
+(`403` com `Cf-Mitigated: challenge` e a página "Just a moment"; a VM aparece como `loc=US`). Sem
+isto montado, **toda rodada de boletos falha** com "a página do Boleto Fácil respondeu HTTP 403".
+O que passa é sair pelo **proxy do Cloudflare WARP** rodando na própria VM — o raciocínio, as
+medições e as alternativas estão em [`canopus-boleto-facil.md`](canopus-boleto-facil.md).
+
+**Não é parte do deploy**: mora na VM, como o `canopus.env`. Para remontar numa VM nova:
+
+```bash
+# 1. cliente do WARP
+curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor \
+  -o /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] \
+  https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list
+sudo apt-get update && sudo apt-get install -y cloudflare-warp socat
+
+# 2. registro anônimo e MODO PROXY (túnel completo trocaria o IP do worker do Newcon!)
+warp-cli --accept-tos registration new
+warp-cli --accept-tos mode proxy
+warp-cli --accept-tos proxy port 40000
+warp-cli --accept-tos connect
+warp-cli --accept-tos status          # Connected / Network: healthy
+
+# 3. a ponte da rede do Docker até o proxy (o warp-svc só escuta em 127.0.0.1)
+#    script em /usr/local/bin/travus-ponte-warp.sh + unidade travus-ponte-warp.service
+sudo systemctl enable --now travus-ponte-warp.service
+
+# 4. o ufw nega o que entra no host, inclusive vindo do Docker
+sudo ufw allow from 172.16.0.0/12 to any port 40001 proto tcp comment "ponte do WARP para o worker de boletos"
+
+# 5. a variável que faz o worker usar isso (compartilhado/.env, e recriar o container)
+#    BOLETOS_PROXY=socks5://172.18.0.1:40001
+```
+
+Conferir, sem gerar boleto (CPF fictício, só leitura):
+
+```bash
+sudo docker exec travus-worker-boletos-1 curl -sS -o /dev/null -w '%{http_code}\n' \
+  -x socks5h://172.18.0.1:40001 \
+  -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' \
+  https://www.consorciocanopus.com.br/boletofacil/      # espera-se 200
+```
+
+- **Modo proxy, sempre.** Em túnel completo, a VM inteira mudaria de IP — inclusive o worker do
+  Newcon, que entra com o IP da VM (seção 8).
+- **Sem a variável, o worker sai pelo IP da máquina**, que é o certo para rodar da rede do
+  escritório, onde o site responde 200 até para `curl` simples.
+- O log da rodada diz por onde o pedido saiu ("Modo navegador, saindo pelo proxy …") e o 403 cita o
+  proxy em vigor: é a primeira linha a olhar quando uma rodada parar.
+- Peso: o `warp-svc` ocupa ~113 MB numa VM de 2 GB. Se apertar junto com o Chromium, redimensione
+  (seção 1).
+
 ## 11. Deploy pelo GitHub (padrão)
 
 Depois do primeiro deploy manual (seções 1 a 5), as versões seguintes vão pelo GitHub:
