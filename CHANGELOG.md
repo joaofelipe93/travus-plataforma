@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.1](https://github.com/joaofelipe93/travus-plataforma/compare/v0.33.0...v0.33.1) (2026-12-27)
+
+
+### Correções
+
+* **boletos:** saída de rede configurável, para vencer o 403 da Cloudflare ([#167](https://github.com/joaofelipe93/travus-plataforma/issues/167)) ([6d8a823](https://github.com/joaofelipe93/travus-plataforma/commit/6d8a823ff80b6c076a00c55e61d9a8a6dded582f))
+
 ## [0.33.0](https://github.com/joaofelipe93/travus-plataforma/compare/v0.32.0...v0.33.0) (2026-12-15)
 
 
