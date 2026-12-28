@@ -4,7 +4,10 @@
 #
 # Atualizações agrupadas por pasta para não virar uma enxurrada de PRs; o que é incompatível com
 # o projeto fica bloqueado aqui, com o motivo:
-#   - baileys travado em 6.7.24 (a 7.x tem quedas silenciosas de conexão; a CI também confere);
+#   - baileys travado, com a versão POR SERVIÇO: boletos-whatsapp na 7.3.1 (a 6.x não entrega a
+#     quem precisa de sessão nova) e os outros dois na 6.7.24 até a 7.x se provar em produção.
+#     Continua ignorado em todas as pastas: subir de versão é decisão, não atualização de rotina,
+#     e a CI confere a versão de cada serviço;
 #   - playwright só sobe junto com a imagem mcr.microsoft.com/playwright, que traz os navegadores
 #     (tools/ci/checar-versoes.sh conferiria, mas o PR nasceria quebrado à toa).
 version: 2

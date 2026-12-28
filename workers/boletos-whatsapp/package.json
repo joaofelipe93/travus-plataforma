@@ -19,7 +19,7 @@
   "license": "ISC",
   "dependencies": {
     "@hapi/boom": "^10.0.1",
-    "baileys": "6.7.24",
+    "baileys": "^7.3.1",
     "fastify": "^5.12.5",
     "pg": "^8.23.1",
     "pino": "^10.4.0",

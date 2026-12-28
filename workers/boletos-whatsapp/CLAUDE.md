@@ -60,24 +60,36 @@ chave do servidor e pela configuração). Aqui é o carteiro.
    `com_anexo` ela sai como documento**, com um PDF gerado pelo serviço — é o que responde "este
    número manda anexo?" sem criar uma rodada que fala com cliente. Até 28/12/2026 o teste era só
    texto, e por isso o defeito do anexo (regra 8) só apareceu em duas rodadas de verdade.
-8. **O documento sobe com o `upload` trocado** (`src/whatsapp/upload-do-anexo.ts`). O Baileys
-   6.7.24 grava o anexo cifrado num arquivo temporário, chama `.end()` e **devolve o caminho sem
-   esperar o flush** — o arquivo nem foi aberto ainda — e já o entrega ao upload. O CDN do
-   WhatsApp recusa com `EMPTY_FILE_V4 — "Cannot process empty file"` e **nenhum boleto chega ao
-   cliente**: foi o que aconteceu com as cinco mensagens da primeira rodada de verdade, em
-   27/12/2026. Como o `sendMessage` espalha as opções que passamos **depois** do `upload` dele,
-   `enviarDocumento` passa um uploader que espera o arquivo ficar inteiro e só então chama o
-   original. Não tire isso, e não troque por "esperar o tamanho estabilizar": medido, ele fica
-   estável **10 bytes a menos**, sem o HMAC, e o cliente receberia um PDF que não abre. O
-   upstream corrigiu na 7.x; o dia em que o serviço subir de versão, o teste "o Baileys devolve o
-   caminho antes de o arquivo existir" falha e o módulo sai junto.
+8. **Este serviço roda no baileys 7.3.1, e é o único.** O notificador de check-in e o
+   atendimento continuam na 6.7.24 — a versão é **por serviço**, conferida na CI
+   (`tools/ci/checar-versoes.sh`) e no job do workflow. Não "uniformize" para baixo. O motivo:
+   a 6.7.24 pede as chaves Signal do destinatário usando o **telefone**, e o WhatsApp, que migrou
+   para **LID**, responde `bad-request` — ou seja, ela **não entrega a quem precisa de sessão
+   nova**. Em 27/12/2026 isso segurou dez mensagens em duas rodadas de verdade, e o rastro da
+   regra 9 apontou o passo exato (`assertSessions`, em `Socket/messages-send.js`). A 7.x é a
+   única que converte telefone → LID (`signalRepository.lidMapping`); a 6.7.24 não tem uma linha
+   disso. Duas coisas saíram junto com o upgrade, porque o upstream as corrigiu: o contorno do
+   anexo vazio (`upload-do-anexo.ts`, que esperava o flush do arquivo cifrado — a 7.x faz
+   `await finished(file)`) e o `git` do Dockerfile (o libsignal vem do npm, não mais do GitHub).
+   A migração das sessões PN → LID é **de mão única**: antes de subir de versão na VM, copie o
+   volume `boletos-dados`, senão voltar atrás custa parear o número de novo.
 
 9. **Falha de envio é descrita, não resumida** (`src/erro.ts`). Em 27/12/2026 todo envio falhou e
    o `ultimo_erro` da fila guardava só `bad-request` — string que não existe no nosso código nem
    no Baileys: é o `text` de um nó `<error>` do servidor, e **toda** query passa pela mesma
    checagem (`assertNodeErrorFree`). Saber que "o servidor recusou alguma coisa", sem saber qual
    passo, custou duas rodadas reais e um deploy. Agora vai junto o código do Boom e os primeiros
-   quadros do rastro, que nomeiam a etapa. Não volte a gravar só `err.message`.
+   quadros do rastro, que nomeiam a etapa. Não volte a gravar só `err.message` — na primeira
+   rodada depois dela, o erro já veio com `assertSessions (Socket/messages-send.js:176)` e a causa
+   apareceu em minutos (regra 8).
+
+10. **Sessão assumida por outro cliente (440) para o serviço, e não reconecta.** O WhatsApp manda
+    `<conflict type="replaced">` quando outra conexão assume a sessão deste número; reconectar
+    faria as duas se derrubarem em laço — é o cenário do "um processo só". O serviço para, grava o
+    motivo e o mostra em `GET /whatsapp/status` (`parado_porque`), e a fila fica **pendente**:
+    nada se perde e nada sai duas vezes. Quem resolve é gente, conferindo se há um segundo
+    container ou aparelho no número dos boletos. **O vigia ainda não acompanha este serviço**
+    (não existe `VIGIA_BOLETOS`): por isso o motivo precisa estar à vista na porta do serviço.
 
 ## Comandos
 
@@ -96,7 +108,7 @@ container `boletos-teste`.
 | Método | Rota | Descrição |
 |---|---|---|
 | `GET` | `/health` | estado do serviço, da conexão e da fila |
-| `GET` | `/whatsapp/status` | conexão, número pareado, **string do QR**, freios e fila |
+| `GET` | `/whatsapp/status` | conexão, número pareado, **string do QR**, freios, fila e `parado_porque` (regra 10) |
 | `POST` | `/whatsapp/teste` | mensagem de teste para um telefone (`{"telefone":"5511…"}`); com `"com_anexo": true` vai como **documento**, com um PDF gerado aqui (`src/pdf-de-teste.ts`). **Vai para um número de verdade** e **sai mesmo em modo ensaio** (ver abaixo) |
 | `POST` | `/whatsapp/desconectar` | desvincula o aparelho, apaga a sessão e gera QR novo (`{"confirmar":true}`) |
 

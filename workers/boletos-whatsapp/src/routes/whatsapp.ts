@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { configuracaoEnvio, enfileirarTeste, situacaoDaFila } from '../db/fila.js'
-import { getConta, getQr, getStatus, isConnected, reiniciarSessao } from '../whatsapp/client.js'
-import { limparCacheDeExistencia, mascarar } from '../whatsapp/sender.js'
+import { getConta, getMotivoParado, getQr, getStatus, isConnected, reiniciarSessao } from '../whatsapp/client.js'
+import { limparCacheDeDestino, mascarar } from '../whatsapp/sender.js'
 import { env } from '../config/env.js'
 import { NOME_PDF_DE_TESTE, pdfDeTeste } from '../pdf-de-teste.js'
 import { exigirTokenAdmin } from './auth.js'
@@ -35,6 +35,8 @@ export async function rotasWhatsapp(app: FastifyInstance) {
       account: getConta() ?? null,
       // String bruta do QR (a tela desenha a imagem). Troca a cada ~20s enquanto não pareia.
       qr: getQr() ?? null,
+      // Preenchido só quando o serviço parou de reconectar de propósito.
+      parado_porque: getMotivoParado() ?? null,
       // Os dois freios: o do serviço (ambiente) e o da configuração (tela).
       envio_habilitado_servico: env.ENVIO_HABILITADO,
       envio_habilitado_configuracao: cfg.envio_habilitado,
@@ -74,7 +76,7 @@ export async function rotasWhatsapp(app: FastifyInstance) {
     if (!corpo.success) {
       return reply.code(400).send({ error: 'confirmacao_obrigatoria' })
     }
-    limparCacheDeExistencia()
+    limparCacheDeDestino()
     await reiniciarSessao()
     req.log.warn('sessão do WhatsApp dos boletos apagada a pedido do admin')
     return { status: getStatus() }
