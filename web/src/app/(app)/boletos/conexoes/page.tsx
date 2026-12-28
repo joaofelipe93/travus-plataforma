@@ -78,11 +78,18 @@ function Conexoes() {
   }, [dados?.estado]);
 
   const teste = useMutation({
-    mutationFn: () =>
-      api<{ enfileirada: number }>("/integracoes/whatsapp-boletos/teste", { metodo: "POST", json: { telefone } }),
-    onSuccess: () => {
+    mutationFn: (comAnexo: boolean) =>
+      api<{ enfileirada: number; com_anexo: boolean }>("/integracoes/whatsapp-boletos/teste", {
+        metodo: "POST",
+        json: { telefone, com_anexo: comAnexo },
+      }),
+    onSuccess: (r) => {
       void queryClient.invalidateQueries({ queryKey: ["whatsapp-boletos"] });
-      toast.success("Mensagem de teste na fila: deve chegar em alguns segundos");
+      toast.success(
+        r.com_anexo
+          ? "Teste com PDF na fila: deve chegar em alguns segundos"
+          : "Mensagem de teste na fila: deve chegar em alguns segundos",
+      );
     },
     onError: (e) => toast.error(e.message),
   });
@@ -236,7 +243,7 @@ function Conexoes() {
 
             <Bloco
               titulo="Mensagem de teste"
-              descricao="Vai para um número de verdade (use o seu). Sai mesmo em modo ensaio — é com ela que se confere o pareamento —, mas passa pela fila: chega em alguns segundos."
+              descricao="Vai para um número de verdade (use o seu). Sai mesmo em modo ensaio — é com ela que se confere o pareamento —, mas passa pela fila: chega em alguns segundos. O teste com PDF manda um anexo gerado aqui, pelo mesmo caminho do boleto: é o que responde se o envio de documento está funcionando sem precisar criar uma rodada que fala com cliente."
             >
               <div className="flex flex-wrap items-end gap-2">
                 <div className="grid gap-1.5">
@@ -251,10 +258,17 @@ function Conexoes() {
                 </div>
                 <Button
                   variant="outline"
-                  onClick={() => teste.mutate()}
+                  onClick={() => teste.mutate(false)}
                   disabled={teste.isPending || telefone.trim() === "" || dados.estado !== "conectado"}
                 >
                   {teste.isPending ? "Enfileirando…" : "Mandar teste"}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => teste.mutate(true)}
+                  disabled={teste.isPending || telefone.trim() === "" || dados.estado !== "conectado"}
+                >
+                  {teste.isPending ? "Enfileirando…" : "Mandar teste com PDF"}
                 </Button>
               </div>
             </Bloco>

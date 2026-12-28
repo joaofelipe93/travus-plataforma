@@ -8,6 +8,7 @@ import {
   type MensagemFila,
 } from '../db/fila.js'
 import { env } from '../config/env.js'
+import { descreverErro } from '../erro.js'
 import { logger } from '../logger.js'
 import { getStatus, isConnected } from './client.js'
 import { enviarDocumento, enviarTexto, mascarar, NaoConectadoError, SemWhatsappError } from './sender.js'
@@ -99,7 +100,9 @@ async function enviarUma(m: MensagemFila, carteiro: Carteiro): Promise<'enviada'
       log.warn({ mensagem: m.id }, 'conexão caiu antes do envio')
       return 'parar'
     }
-    const texto = err instanceof Error ? err.message : String(err)
+    // Não é só `err.message`: um `bad-request` pelado não diz qual passo o servidor recusou,
+    // e foi o que nos cegou em 27/12/2026 (ver erro.ts).
+    const texto = descreverErro(err)
     const definitiva = err instanceof SemWhatsappError
     const r = await marcarFalha(m, texto, { definitiva })
     if (r.retentando) {
