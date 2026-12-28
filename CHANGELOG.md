@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/joaofelipe93/travus-plataforma/compare/v0.33.2...v0.34.0) (2026-12-28)
+
+
+### Novidades
+
+* **boletos-whatsapp:** diagnóstico do erro de envio e teste com PDF ([#171](https://github.com/joaofelipe93/travus-plataforma/issues/171)) ([bf68d20](https://github.com/joaofelipe93/travus-plataforma/commit/bf68d207ca8a6d89ff7c2ea39f05037899ca7bc9))
+
 ## [0.33.2](https://github.com/joaofelipe93/travus-plataforma/compare/v0.33.1...v0.33.2) (2026-12-28)
 
 
