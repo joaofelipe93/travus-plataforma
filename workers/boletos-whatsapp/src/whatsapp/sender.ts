@@ -1,4 +1,6 @@
+import type { MiscMessageGenerationOptions, WAMediaUploadFunction } from 'baileys'
 import { getSocket, isConnected } from './client.js'
+import { uploadComFlush } from './upload-do-anexo.js'
 
 export class NaoConectadoError extends Error {
   constructor() {
@@ -68,11 +70,22 @@ export async function enviarDocumento(
 ): Promise<string | undefined> {
   if (!isConnected()) throw new NaoConectadoError()
   if (!(await existeNoWhatsapp(telefone))) throw new SemWhatsappError(telefone)
-  const r = await getSocket().sendMessage(jidDe(telefone), {
-    document: anexo,
-    mimetype: 'application/pdf',
-    fileName: nome,
-    caption: texto,
-  })
+  const socket = getSocket()
+  // `upload` não está no tipo das opções do sendMessage, mas é o que o Baileys espalha por
+  // último ao montar a mensagem — e é por aqui que se espera o flush do arquivo cifrado, senão
+  // o anexo sobe vazio e o cliente não recebe o boleto (ver upload-do-anexo.ts).
+  const opcoes: MiscMessageGenerationOptions & { upload: WAMediaUploadFunction } = {
+    upload: uploadComFlush(socket, anexo.length),
+  }
+  const r = await socket.sendMessage(
+    jidDe(telefone),
+    {
+      document: anexo,
+      mimetype: 'application/pdf',
+      fileName: nome,
+      caption: texto,
+    },
+    opcoes,
+  )
   return r?.key?.id ?? undefined
 }
