@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.2](https://github.com/joaofelipe93/travus-plataforma/compare/v0.33.1...v0.33.2) (2026-12-28)
+
+
+### Correções
+
+* **boletos-whatsapp:** anexo do boleto subia vazio para o WhatsApp ([#169](https://github.com/joaofelipe93/travus-plataforma/issues/169)) ([37ad762](https://github.com/joaofelipe93/travus-plataforma/commit/37ad7620ce0f5131b91bae97131638a4b7d6359a))
+
 ## [0.33.1](https://github.com/joaofelipe93/travus-plataforma/compare/v0.33.0...v0.33.1) (2026-12-27)
 
 
