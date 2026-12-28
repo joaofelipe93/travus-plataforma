@@ -58,11 +58,16 @@ func (c *Cliente) Status(ctx context.Context) (*Status, error) {
 
 // EnviarTeste põe uma mensagem de teste na fila, para o telefone informado (só dígitos, com
 // DDI). Vai pelo mesmo caminho do envio de verdade — e por isso respeita a pausa e os freios.
-func (c *Cliente) EnviarTeste(ctx context.Context, telefone string) (int64, error) {
+//
+// Com comAnexo, o serviço anexa um PDF gerado por ele e manda como **documento**, que é o mesmo
+// caminho do boleto. Serve para responder "este número manda anexo?" sem criar uma rodada que
+// fala com cliente — pergunta que em 27/12/2026 só foi respondida depois de duas rodadas reais.
+func (c *Cliente) EnviarTeste(ctx context.Context, telefone string, comAnexo bool) (int64, error) {
 	var r struct {
 		Enfileirada int64 `json:"enfileirada"`
 	}
-	return r.Enfileirada, c.chamar(ctx, http.MethodPost, "/whatsapp/teste", map[string]string{"telefone": telefone}, &r)
+	corpo := map[string]any{"telefone": telefone, "com_anexo": comAnexo}
+	return r.Enfileirada, c.chamar(ctx, http.MethodPost, "/whatsapp/teste", corpo, &r)
 }
 
 func (c *Cliente) Desconectar(ctx context.Context) error {

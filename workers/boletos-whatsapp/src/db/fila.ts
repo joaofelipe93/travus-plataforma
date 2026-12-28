@@ -123,13 +123,22 @@ export async function situacaoDaFila(): Promise<{ status: StatusMensagem; count:
   return rows
 }
 
-/** Mensagem de teste pedida pelo admin na tela: entra na mesma fila, com tipo 'teste'. */
-export async function enfileirarTeste(telefone: string, texto: string): Promise<number> {
+/**
+ * Mensagem de teste pedida pelo admin na tela: entra na mesma fila, com tipo 'teste'.
+ *
+ * Com `anexo`, ela sai como **documento**, pelo mesmo caminho do boleto (`enviarDocumento`) —
+ * é o único jeito de conferir o envio de anexo sem criar uma rodada que fala com cliente.
+ */
+export async function enfileirarTeste(
+  telefone: string,
+  texto: string,
+  anexo?: { pdf: Buffer; nome: string },
+): Promise<number> {
   const { rows } = await pool.query<{ id: number }>(
-    `INSERT INTO boletos.mensagens (tipo, destino_telefone, destino_nome, texto)
-     VALUES ('teste', $1, 'Teste', $2)
+    `INSERT INTO boletos.mensagens (tipo, destino_telefone, destino_nome, texto, anexo_pdf, anexo_nome)
+     VALUES ('teste', $1, 'Teste', $2, $3, $4)
      RETURNING id`,
-    [telefone, texto],
+    [telefone, texto, anexo?.pdf ?? null, anexo?.nome ?? null],
   )
   return rows[0]!.id
 }

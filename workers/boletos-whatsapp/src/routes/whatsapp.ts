@@ -4,11 +4,14 @@ import { configuracaoEnvio, enfileirarTeste, situacaoDaFila } from '../db/fila.j
 import { getConta, getQr, getStatus, isConnected, reiniciarSessao } from '../whatsapp/client.js'
 import { limparCacheDeExistencia, mascarar } from '../whatsapp/sender.js'
 import { env } from '../config/env.js'
+import { NOME_PDF_DE_TESTE, pdfDeTeste } from '../pdf-de-teste.js'
 import { exigirTokenAdmin } from './auth.js'
 
 // Telefone do teste: só dígitos, com DDI (a API manda já normalizado).
 const corpoTeste = z.object({
   telefone: z.string().regex(/^[0-9]{12,15}$/, 'telefone precisa vir só com dígitos, com DDI'),
+  // Com anexo, o teste sai como documento — o mesmo caminho do boleto. Padrão é o de antes.
+  com_anexo: z.boolean().optional().default(false),
 })
 
 const corpoDesconectar = z.object({ confirmar: z.literal(true) })
@@ -50,12 +53,19 @@ export async function rotasWhatsapp(app: FastifyInstance) {
     if (!corpo.success) {
       return reply.code(400).send({ error: 'telefone_invalido', detalhe: corpo.error.issues[0]?.message })
     }
-    const texto =
-      'Mensagem de teste da Travus Plataforma (serviço de boletos). ' +
-      'Se você recebeu isto, o número está pareado corretamente. Nenhuma ação é necessária.'
-    const id = await enfileirarTeste(corpo.data.telefone, texto)
-    req.log.info({ mensagem: id, destino: mascarar(corpo.data.telefone) }, 'mensagem de teste enfileirada')
-    return reply.code(202).send({ enfileirada: id, conectado: isConnected() })
+    const comAnexo = corpo.data.com_anexo
+    const texto = comAnexo
+      ? 'Mensagem de teste da Travus Plataforma (serviço de boletos), com um PDF em anexo. ' +
+        'Se você recebeu o arquivo, o envio de documentos está funcionando. Nenhuma ação é necessária.'
+      : 'Mensagem de teste da Travus Plataforma (serviço de boletos). ' +
+        'Se você recebeu isto, o número está pareado corretamente. Nenhuma ação é necessária.'
+    const anexo = comAnexo ? { pdf: pdfDeTeste(), nome: NOME_PDF_DE_TESTE } : undefined
+    const id = await enfileirarTeste(corpo.data.telefone, texto, anexo)
+    req.log.info(
+      { mensagem: id, destino: mascarar(corpo.data.telefone), comAnexo },
+      'mensagem de teste enfileirada',
+    )
+    return reply.code(202).send({ enfileirada: id, conectado: isConnected(), com_anexo: comAnexo })
   })
 
   /** Desvincula o aparelho, apaga a sessão e gera QR novo. A fila espera. */

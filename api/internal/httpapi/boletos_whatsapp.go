@@ -45,6 +45,9 @@ func (s *Servidor) situacaoWhatsappBoletos(w http.ResponseWriter, r *http.Reques
 
 type pedidoTesteBoletos struct {
 	Telefone string `json:"telefone"`
+	// Com anexo, o teste sai como documento (um PDF que o próprio serviço gera), exercitando o
+	// mesmo caminho do boleto. Sem isto, só dá para conferir anexo mandando para um cliente.
+	ComAnexo bool `json:"com_anexo"`
 }
 
 // testeWhatsappBoletos manda uma mensagem de teste para um número que o admin digita.
@@ -60,14 +63,16 @@ func (s *Servidor) testeWhatsappBoletos(w http.ResponseWriter, r *http.Request, 
 		responderErro(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	id, err := s.cfg.BoletosWhatsapp.EnviarTeste(r.Context(), telefone)
+	id, err := s.cfg.BoletosWhatsapp.EnviarTeste(r.Context(), telefone, p.ComAnexo)
 	if err != nil {
 		responderErroBoletosWa(w, r, err)
 		return
 	}
-	// O telefone não entra na auditoria: é dado de cliente (ou do próprio admin).
-	s.auditar(r.Context(), r, &u.ID, "boletos_whatsapp_teste", "boletos_mensagem", idTexto(id), nil)
-	responderJSON(w, http.StatusAccepted, map[string]any{"enfileirada": id})
+	// O telefone não entra na auditoria: é dado de cliente (ou do próprio admin). Se foi com
+	// anexo, sim: é o que distingue um teste de pareamento de um teste de envio de documento.
+	s.auditar(r.Context(), r, &u.ID, "boletos_whatsapp_teste", "boletos_mensagem", idTexto(id),
+		map[string]any{"com_anexo": p.ComAnexo})
+	responderJSON(w, http.StatusAccepted, map[string]any{"enfileirada": id, "com_anexo": p.ComAnexo})
 }
 
 type pedidoDesconectarBoletos struct {

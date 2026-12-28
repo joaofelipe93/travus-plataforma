@@ -19,8 +19,14 @@ const tokenBoletosWaTeste = "token-do-servico-de-boletos-com-mais-de-32-caracter
 type servicoBoletosFalso struct {
 	mu          sync.Mutex
 	conectado   bool
-	testes      []string
+	testes      []testePedido
 	desconexoes int
+}
+
+// O que o serviço recebeu num pedido de teste: o telefone normalizado e se era com anexo.
+type testePedido struct {
+	telefone string
+	comAnexo bool
 }
 
 func (f *servicoBoletosFalso) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -55,10 +61,13 @@ func (f *servicoBoletosFalso) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 			responder(http.StatusServiceUnavailable, map[string]string{"error": "not_connected"})
 			return
 		}
-		var corpo struct{ Telefone string }
+		var corpo struct {
+			Telefone string `json:"telefone"`
+			ComAnexo bool   `json:"com_anexo"`
+		}
 		_ = json.NewDecoder(r.Body).Decode(&corpo)
-		f.testes = append(f.testes, corpo.Telefone)
-		responder(202, map[string]any{"enfileirada": 42})
+		f.testes = append(f.testes, testePedido{telefone: corpo.Telefone, comAnexo: corpo.ComAnexo})
+		responder(202, map[string]any{"enfileirada": 42, "com_anexo": corpo.ComAnexo})
 	case "POST /whatsapp/desconectar":
 		f.desconexoes++
 		responder(200, map[string]any{"status": "disconnected"})
@@ -121,16 +130,28 @@ func TestWhatsappBoletosStatusETeste(t *testing.T) {
 	// O telefone é normalizado antes de ir para o serviço.
 	rec = admin.enviarJSON(http.MethodPost, "/integracoes/whatsapp-boletos/teste", map[string]string{"telefone": "(11) 90000-0000"})
 	esperarStatus(t, rec, http.StatusAccepted, "mandar teste")
-	if len(falso.testes) != 1 || falso.testes[0] != "5511900000000" {
+	if len(falso.testes) != 1 || falso.testes[0].telefone != "5511900000000" {
 		t.Errorf("telefone repassado = %+v", falso.testes)
+	}
+	// Teste comum é sem anexo: quem não pediu documento não recebe documento.
+	if falso.testes[0].comAnexo {
+		t.Error("teste sem com_anexo virou envio de documento")
+	}
+
+	// Com anexo: é o que confere o envio de documento sem criar rodada para cliente.
+	rec = admin.enviarJSON(http.MethodPost, "/integracoes/whatsapp-boletos/teste",
+		map[string]any{"telefone": "11900000000", "com_anexo": true})
+	esperarStatus(t, rec, http.StatusAccepted, "mandar teste com anexo")
+	if len(falso.testes) != 2 || !falso.testes[1].comAnexo {
+		t.Errorf("com_anexo não chegou ao serviço: %+v", falso.testes)
 	}
 	// Telefone impossível não chega ao serviço.
 	esperarStatus(t, admin.enviarJSON(http.MethodPost, "/integracoes/whatsapp-boletos/teste",
 		map[string]string{"telefone": "123"}), http.StatusBadRequest, "telefone curto")
-	if len(falso.testes) != 1 {
+	if len(falso.testes) != 2 {
 		t.Error("telefone inválido não devia ser repassado")
 	}
-	if contarAuditoria(t, s, "boletos_whatsapp_teste") != 1 {
+	if contarAuditoria(t, s, "boletos_whatsapp_teste") != 2 {
 		t.Error("teste não auditado")
 	}
 
