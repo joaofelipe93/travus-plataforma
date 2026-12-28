@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.1](https://github.com/joaofelipe93/travus-plataforma/compare/v0.34.0...v0.34.1) (2026-12-28)
+
+
+### Correções
+
+* **boletos-whatsapp:** Baileys 7.3.1 para o boleto chegar ao cliente ([#173](https://github.com/joaofelipe93/travus-plataforma/issues/173)) ([f1d81a1](https://github.com/joaofelipe93/travus-plataforma/commit/f1d81a1e19d29cecb9c60c707f6838c8a43fc1e7))
+
 ## [0.34.0](https://github.com/joaofelipe93/travus-plataforma/compare/v0.33.2...v0.34.0) (2026-12-28)
 
 
