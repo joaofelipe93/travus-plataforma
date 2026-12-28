@@ -4,12 +4,10 @@
 # Um processo só: não escale (duas conexões na mesma sessão do Baileys derrubam uma à outra e
 # cada processo tem o próprio laço da fila, o que mandaria o boleto duas vezes ao cliente).
 
-# Dependências (com as de desenvolvimento: o make test roda nesta fase). O libsignal do baileys
-# vem do GitHub (git). O git não vai para a imagem final.
+# Dependências (com as de desenvolvimento: o make test roda nesta fase). Desde o baileys 7 não
+# é mais preciso o git: o libsignal vem do registry do npm, não do GitHub (até o 6.7.24 vinha), e
+# nenhuma dependência compila código nativo.
 FROM node:24.21.0-bookworm-slim AS deps
-RUN apt-get update \
- && apt-get install -y --no-install-recommends git ca-certificates \
- && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
 # Retentativas de rede: o registry do npm derrubou o deploy e a CI em 15/10/2026 com

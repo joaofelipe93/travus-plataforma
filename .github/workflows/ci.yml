@@ -146,11 +146,11 @@ jobs:
       - name: Dependências
         working-directory: workers/boletos-whatsapp
         run: npm ci --no-audit --no-fund
-      - name: baileys fixo em 6.7.24
+      - name: baileys fixo em 7.3.1
         working-directory: workers/boletos-whatsapp
         run: |
           versao=$(node -p "require('./package-lock.json').packages['node_modules/baileys'].version")
-          [ "$versao" = "6.7.24" ] || { echo "::error::baileys em $versao; a 7.x tem quedas silenciosas de conexão"; exit 1; }
+          [ "$versao" = "7.3.1" ] || { echo "::error::baileys em $versao; aqui a versão é 7.3.1 (a 6.x não entrega a quem precisa de sessão nova: pede as chaves pelo telefone e o WhatsApp responde bad-request)"; exit 1; }
       - name: Typecheck e testes (nenhum fala com o WhatsApp)
         working-directory: workers/boletos-whatsapp
         run: npm run typecheck && npm run typecheck:tests && npm test

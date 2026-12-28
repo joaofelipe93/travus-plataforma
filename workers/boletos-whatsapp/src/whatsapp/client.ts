@@ -31,6 +31,12 @@ let reconnectTimer: NodeJS.Timeout | undefined
 let stopped = false
 let openedAt: number | undefined
 /**
+ * Preenchido quando desistimos de reconectar de propósito (ver `connectionReplaced`). Fica em
+ * `GET /whatsapp/status`: o vigia ainda não acompanha este serviço, então o motivo precisa estar
+ * à mão de quem for olhar.
+ */
+let motivoParado: string | undefined
+/**
  * Muda a cada reiniciarSessao. Um connect() que começou antes (lendo arquivos, buscando a
  * versão) desiste ao ver outra geração: senão haveria dois sockets na mesma sessão.
  */
@@ -55,6 +61,11 @@ export function getQr(): string | undefined {
 /** Número pareado (ex.: `5511999999999:12@s.whatsapp.net`), só com a conexão aberta. */
 export function getConta(): string | undefined {
   return status === 'open' ? sock?.user?.id : undefined
+}
+
+/** Por que o serviço parou de tentar reconectar, quando foi decisão nossa. */
+export function getMotivoParado(): string | undefined {
+  return motivoParado
 }
 
 export function isConnected(): boolean {
@@ -139,6 +150,7 @@ export async function connect(): Promise<void> {
 
     if (connection === 'open') {
       currentQr = undefined
+      motivoParado = undefined
       status = 'open'
       openedAt = Date.now()
       log.info(
@@ -173,6 +185,20 @@ export async function connect(): Promise<void> {
             scheduleReconnect()
           })
           .catch((err) => log.error({ err }, 'falha ao limpar AUTH_DIR'))
+        return
+      }
+
+      if (statusCode === DisconnectReason.connectionReplaced) {
+        // Outro cliente assumiu ESTA sessão. Reconectar faria os dois se derrubarem em laço, e é
+        // exatamente o cenário que a regra do "um container só" existe para evitar — por isso
+        // paramos e deixamos o motivo à vista. A fila fica parada (pendente), não se perde nada.
+        motivoParado =
+          'outro cliente assumiu a sessão deste número; confira se há um segundo container ou ' +
+          'aparelho usando o WhatsApp dos boletos e reinicie este serviço'
+        log.error(
+          { statusCode, motivo: nomeDoMotivo(statusCode), conexaoDurouMs },
+          `não vou reconectar: ${motivoParado}`,
+        )
         return
       }
 

@@ -289,6 +289,27 @@ sudo docker exec travus-worker-boletos-1 curl -sS -o /dev/null -w '%{http_code}\
 - Peso: o `warp-svc` ocupa ~113 MB numa VM de 2 GB. Se apertar junto com o Chromium, redimensione
   (seção 1).
 
+## 10c. Boletos: copiar a sessão antes de subir o Baileys de versão
+
+Vale para **qualquer** troca de versão do Baileys num serviço de WhatsApp, e valeu na primeira,
+a 6.7.24 → 7.3.1 dos boletos. A 7.x migra as sessões Signal de telefone para **LID**, e essa
+migração é **de mão única**: se for preciso voltar à versão anterior, as sessões migradas não
+servem mais e o número precisa ser pareado de novo — o que só se faz com o aparelho na mão.
+
+Antes de aprovar o deploy, com a versão ainda antiga no ar:
+
+```bash
+ssh travus@<ip> 'sudo docker run --rm \
+  -v travus_boletos-dados:/dados:ro -v /opt/travus/backups:/saida \
+  busybox tar czf /saida/boletos-sessao-$(date +%F-%H%M).tar.gz -C /dados .'
+ssh travus@<ip> 'ls -lh /opt/travus/backups/boletos-sessao-*'
+```
+
+O arquivo fica junto dos backups do Postgres (fora do git: é credencial de sessão). Para
+restaurar, com o serviço parado, descompacte no mesmo volume. Depois do deploy, confira em
+**Boletos → Conexões** que o número continua pareado (`status: open` e o número à mostra) antes
+de criar qualquer rodada.
+
 ## 11. Deploy pelo GitHub (padrão)
 
 Depois do primeiro deploy manual (seções 1 a 5), as versões seguintes vão pelo GitHub:
