@@ -55,6 +55,17 @@ chave do servidor e pela configuração). Aqui é o carteiro.
    não para um cliente — esperar o envio ser ligado tornava o teste inútil justamente quando ele é
    necessário (a tela dizia que tinha dado certo e nada chegava). O que ela **continua** respeitando:
    a conexão, a pausa, as tentativas e o freio de mão `ENVIO_HABILITADO` do serviço.
+8. **O documento sobe com o `upload` trocado** (`src/whatsapp/upload-do-anexo.ts`). O Baileys
+   6.7.24 grava o anexo cifrado num arquivo temporário, chama `.end()` e **devolve o caminho sem
+   esperar o flush** — o arquivo nem foi aberto ainda — e já o entrega ao upload. O CDN do
+   WhatsApp recusa com `EMPTY_FILE_V4 — "Cannot process empty file"` e **nenhum boleto chega ao
+   cliente**: foi o que aconteceu com as cinco mensagens da primeira rodada de verdade, em
+   27/12/2026. Como o `sendMessage` espalha as opções que passamos **depois** do `upload` dele,
+   `enviarDocumento` passa um uploader que espera o arquivo ficar inteiro e só então chama o
+   original. Não tire isso, e não troque por "esperar o tamanho estabilizar": medido, ele fica
+   estável **10 bytes a menos**, sem o HMAC, e o cliente receberia um PDF que não abre. O
+   upstream corrigiu na 7.x; o dia em que o serviço subir de versão, o teste "o Baileys devolve o
+   caminho antes de o arquivo existir" falha e o módulo sai junto.
 
 ## Comandos
 
